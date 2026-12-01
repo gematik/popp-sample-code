@@ -105,9 +105,10 @@ class PoppTokenGenerationRecordServiceTest {
             "A123456789", "actor-id", PoppTokenGenerationStatus.PENDING))
         .thenReturn(Optional.of(existingMessage));
 
-    final var result = sut.create("A123456789", "123456789", "actor-id", null, "client-id");
+    final var result = sut.create("A123456789", "123456789", "actor-id", null, "other-client");
 
     assertThat(result.message()).isSameAs(existingMessage);
+    assertThat(result.message().getClientId()).isEqualTo("client-id");
     assertThat(result.created()).isFalse();
     verify(creationLockMock).acquire("A123456789", "actor-id");
     verify(messageRepositoryMock, never()).save(any());
@@ -123,25 +124,27 @@ class PoppTokenGenerationRecordServiceTest {
     final var expectedMessage =
         new PoppMessageRecord(message.getId(), message.getClientId(), message.getCreatedAt());
     expectedMessage.setStatus(status);
-    when(messageRepositoryMock.findById(message.getId())).thenReturn(Optional.of(message));
+    when(messageRepositoryMock.findByIdAndClientId(message.getId(), message.getClientId()))
+        .thenReturn(Optional.of(message));
 
-    final var result = sut.readStatus(message.getId());
+    final var result = sut.readStatus(message.getId(), message.getClientId());
 
     assertThat(result).isSameAs(message).isEqualTo(expectedMessage);
-    verify(messageRepositoryMock).findById(message.getId());
+    verify(messageRepositoryMock).findByIdAndClientId(message.getId(), message.getClientId());
     verifyNoMoreInteractions(messageRepositoryMock);
     verifyNoInteractions(poppRecordRepositoryMock, creationLockMock);
   }
 
   @Test
-  void readStatusRejectsUnknownMessageId() {
+  void readStatusRejectsMessageIdNotFoundForClient() {
     final var messageId = UUID.randomUUID();
-    when(messageRepositoryMock.findById(messageId)).thenReturn(Optional.empty());
+    when(messageRepositoryMock.findByIdAndClientId(messageId, "client-id"))
+        .thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> sut.readStatus(messageId))
+    assertThatThrownBy(() -> sut.readStatus(messageId, "client-id"))
         .isInstanceOf(PoppTokenGenerationRecordNotFoundException.class)
         .hasMessage("PoPP token generation record not found for messageId: " + messageId);
-    verify(messageRepositoryMock).findById(messageId);
+    verify(messageRepositoryMock).findByIdAndClientId(messageId, "client-id");
     verifyNoMoreInteractions(messageRepositoryMock);
     verifyNoInteractions(poppRecordRepositoryMock, creationLockMock);
   }

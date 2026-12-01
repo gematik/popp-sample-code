@@ -20,6 +20,7 @@
 
 package de.gematik.refpopp.popp_server.controller;
 
+import static de.gematik.refpopp.popp_server.security.ZetaClientDataTestData.clientDataHeader;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -29,10 +30,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import de.gematik.refpopp.popp_server.configuration.ZetaClientDataConfiguration;
 import de.gematik.refpopp.popp_server.model.PoppMessageRecord;
 import de.gematik.refpopp.popp_server.model.PoppTokenGenerationStatus;
+import de.gematik.refpopp.popp_server.security.ZetaClientData;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataInterceptor;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataResolver;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordNotFoundException;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordService;
 import java.time.Instant;
@@ -47,11 +53,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @WebMvcTest(MobileCheckInStatusController.class)
+@Import(ZetaClientDataConfiguration.class)
 class MobileCheckInStatusControllerTest {
 
   private static final String ENDPOINT = "/popp/patient/api/v1/mobile/checkin/poppStatusRecordId";
@@ -62,15 +72,20 @@ class MobileCheckInStatusControllerTest {
 
   @ParameterizedTest
   @CsvSource({"PENDING,pending", "SUCCESS,success", "CANCELED,canceled"})
-  void returnsStoredStateAndRecordIdWithoutRequiringHeaders(
+  void returnsStoredStateAndRecordIdWithValidatedClientContext(
       PoppTokenGenerationStatus state, String expectedState) throws Exception {
     final var message = new PoppMessageRecord(ID, "client-id", Instant.now());
     message.setStatus(state);
-    when(recordService.readStatus(ID)).thenReturn(message);
+    when(recordService.readStatus(ID, "client-id")).thenReturn(message);
 
     mockMvc
-        .perform(get(ENDPOINT).param("statusrequest", ID.toString()))
+        .perform(requestBuilder().param("statusrequest", ID.toString()))
         .andExpect(status().isOk())
+        .andExpect(
+            request()
+                .attribute(
+                    ZetaClientDataInterceptor.CLIENT_DATA_ATTRIBUTE,
+                    new ZetaClientData("client-id", "popp-module", "2.1", null)))
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
         .andExpect(
             content()
@@ -80,7 +95,7 @@ class MobileCheckInStatusControllerTest {
                     """
                         .formatted(expectedState)));
 
-    verify(recordService).readStatus(ID);
+    verify(recordService).readStatus(ID, "client-id");
     verifyNoMoreInteractions(recordService);
     assertThat(message.getStatus()).isEqualTo(state);
     assertThat(message.getTokenDeliveredAt()).isNull();
@@ -89,11 +104,11 @@ class MobileCheckInStatusControllerTest {
 
   @Test
   void acceptsUppercaseUuid() throws Exception {
-    when(recordService.readStatus(ID))
+    when(recordService.readStatus(ID, "client-id"))
         .thenReturn(new PoppMessageRecord(ID, "client-id", Instant.now()));
 
     mockMvc
-        .perform(get(ENDPOINT).param("statusrequest", ID.toString().toUpperCase(Locale.ROOT)))
+        .perform(requestBuilder().param("statusrequest", ID.toString().toUpperCase(Locale.ROOT)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.poppStatusRecordId").value(ID.toString()));
   }
@@ -101,7 +116,7 @@ class MobileCheckInStatusControllerTest {
   @Test
   void rejectsMissingQueryParameter() throws Exception {
     mockMvc
-        .perform(get(ENDPOINT))
+        .perform(requestBuilder())
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
         .andExpect(jsonPath("$.errorCode").value("malformedRequest"));
@@ -121,7 +136,7 @@ class MobileCheckInStatusControllerTest {
       })
   void rejectsMalformedUuidWithoutReadingStatus(String value) throws Exception {
     mockMvc
-        .perform(get(ENDPOINT).param("statusrequest", value))
+        .perform(requestBuilder().param("statusrequest", value))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
         .andExpect(jsonPath("$.errorCode").value("malformedRequest"));
@@ -129,25 +144,40 @@ class MobileCheckInStatusControllerTest {
     verifyNoInteractions(recordService);
   }
 
-  @Test
-  void returnsNotFoundForUnknownUuid() throws Exception {
-    when(recordService.readStatus(ID))
-        .thenThrow(new PoppTokenGenerationRecordNotFoundException(ID));
+  @ParameterizedTest
+  @ValueSource(strings = {"client-id", "other-client"})
+  void returnsGenericNotFoundWithoutExposingExceptionDetails(String clientId) throws Exception {
+    final var exception = new PoppTokenGenerationRecordNotFoundException(ID);
+    assertThat(exception.getMessage()).contains(ID.toString());
+    when(recordService.readStatus(ID, clientId)).thenThrow(exception);
 
     mockMvc
-        .perform(get(ENDPOINT).param("statusrequest", ID.toString()))
+        .perform(
+            get(ENDPOINT)
+                .header(ZetaClientDataResolver.HEADER_NAME, clientDataHeader(clientId))
+                .param("statusrequest", ID.toString()))
         .andExpect(status().isNotFound())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-        .andExpect(jsonPath("$.errorCode").value("noResource"));
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {"errorCode":"noResource","errorDetail":"Status identifier unknown for this client"}
+                    """,
+                    JsonCompareMode.STRICT));
+
+    verify(recordService).readStatus(ID, clientId);
+    verifyNoMoreInteractions(recordService);
   }
 
   @Test
   @ExtendWith(OutputCaptureExtension.class)
   void logsInternalFailureWithoutExposingItsDetails(CapturedOutput output) throws Exception {
-    when(recordService.readStatus(ID)).thenThrow(new IllegalStateException("database unavailable"));
+    when(recordService.readStatus(ID, "client-id"))
+        .thenThrow(new IllegalStateException("database unavailable"));
 
     mockMvc
-        .perform(get(ENDPOINT).param("statusrequest", ID.toString()))
+        .perform(requestBuilder().param("statusrequest", ID.toString()))
         .andExpect(status().isInternalServerError())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
         .andExpect(jsonPath("$.errorCode").value("internalError"))
@@ -163,5 +193,9 @@ class MobileCheckInStatusControllerTest {
         .andExpect(status().isMethodNotAllowed());
 
     verifyNoInteractions(recordService);
+  }
+
+  private MockHttpServletRequestBuilder requestBuilder() {
+    return get(ENDPOINT).header(ZetaClientDataResolver.HEADER_NAME, clientDataHeader("client-id"));
   }
 }

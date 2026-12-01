@@ -115,7 +115,6 @@ public class ZetaClientConfiguration {
                 .disableServerValidation(
                     zetaConfigProperties.getClient().isDisableServerValidation())
                 .logging(zetaConfigProperties.getHttpLogLevel()),
-            null,
             createZetaLogger(),
             null));
   }

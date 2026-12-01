@@ -66,6 +66,30 @@ class TokenDeliveryOpenApiTest {
     final var schemas = document.path("components").path("schemas");
     final var operation =
         document.path("paths").path("/popp/practitioner/api/v1/token-deliveries").path("post");
+    assertThat(operation.path("description").asString())
+        .contains(
+            "A_30106", "without trimming or case conversion", "does not authenticate its source");
+    assertThat(operation.path("parameters").size()).isEqualTo(2);
+    assertThat(operation.path("responses").has("401")).isTrue();
+    final var identityHeader =
+        java.util.stream.StreamSupport.stream(operation.path("parameters").spliterator(), false)
+            .filter(parameter -> "ZETA-User-Info".equals(parameter.path("name").asString()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(identityHeader.path("required").asBoolean()).isTrue();
+    assertThat(identityHeader.path("in").asString()).isEqualTo("header");
+    assertThat(identityHeader.path("description").asString())
+        .contains("Exactly one", "UTF-8", "identifier", "professionOID", "Client must not set");
+    assertThat(identityHeader.path("x-injected-by").asString()).isEqualTo("ZETA Guard");
+    assertThat(identityHeader.path("x-client-visible").asBoolean()).isFalse();
+    assertThat(identityHeader.path("example").asString()).isNotBlank();
+    final var bodyExample =
+        operation.path("requestBody").path("content").path("application/json").path("example");
+    assertThat(bodyExample.path("telematikId").asString())
+        .isEqualTo("1-SMC-B-Testkarte--88311000016875");
+    assertThat(bodyExample.path("workplaceIds").get(0).asString()).isEqualTo("Arbeitsplatz 1");
+    assertThat(bodyExample.path("limit").isIntegralNumber()).isTrue();
+    assertThat(bodyExample.path("limit").asInt()).isEqualTo(1);
 
     for (final var name :
         new String[] {
@@ -91,8 +115,11 @@ class TokenDeliveryOpenApiTest {
                 .path("$ref")
                 .asString())
         .isEqualTo("#/components/schemas/TokenRequestSchema");
-    final var header = operation.path("parameters").get(0);
-    assertThat(header.path("name").asString()).isEqualTo("x-useragent");
+    final var header =
+        java.util.stream.StreamSupport.stream(operation.path("parameters").spliterator(), false)
+            .filter(parameter -> "x-useragent".equals(parameter.path("name").asString()))
+            .findFirst()
+            .orElseThrow();
     assertThat(header.path("required").asBoolean()).isTrue();
     assertThat(header.path("schema").path("$ref").asString())
         .isEqualTo("#/components/schemas/UserAgentSchema");
@@ -121,6 +148,9 @@ class TokenDeliveryOpenApiTest {
         .isEqualTo("^[^\\/:*?\"<>|]{1,64}$");
 
     final var responses = operation.path("responses");
+    assertThat(responses.path("401").path("description").asString()).contains("invalidUserInfo");
+    assertThat(responses.path("403").path("description").asString())
+        .contains("telematikIdMismatch");
     assertThat(
             responses
                 .path("200")
@@ -130,7 +160,7 @@ class TokenDeliveryOpenApiTest {
                 .path("$ref")
                 .asString())
         .isEqualTo("#/components/schemas/TokenResponseSchema");
-    for (final var status : new String[] {"400", "404", "500"}) {
+    for (final var status : new String[] {"400", "401", "403", "404", "500"}) {
       assertThat(
               responses
                   .path(status)

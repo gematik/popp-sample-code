@@ -57,6 +57,18 @@ class KeyStoreLoaderTest {
   }
 
   @Test
+  void loadsPrivateKeysFromShippedJksWhenGemLibPkiHasPrioritizedBc() throws Exception {
+    de.gematik.pki.gemlibpki.commons.utils.GemLibPkiUtils.setBouncyCastleProvider();
+    final var loader =
+        new KeyStoreLoader(
+            new org.springframework.core.io.ClassPathResource(
+                "certificates/signer/popp-token-Server-nist-komp61.jks"),
+            "gematik");
+    final var store = loader.load();
+    assertThat(store.isKeyEntry(store.aliases().nextElement())).isTrue();
+  }
+
+  @Test
   void loadReturnsKeyStoreWhenResourceAndPasswordAreValid() throws Exception {
     // given
     final var keyStore = KeyStore.getInstance(KeyStore.getDefaultType());

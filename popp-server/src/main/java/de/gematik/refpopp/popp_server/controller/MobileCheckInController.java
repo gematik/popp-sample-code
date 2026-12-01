@@ -22,6 +22,8 @@ package de.gematik.refpopp.popp_server.controller;
 
 import de.gematik.refpopp.popp_server.controller.dto.MobileCheckInRequest;
 import de.gematik.refpopp.popp_server.controller.dto.MobileCheckInResponse;
+import de.gematik.refpopp.popp_server.security.ZetaClientData;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataInterceptor;
 import de.gematik.refpopp.popp_server.tokengeneration.MobileCheckInRequestValidator;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -34,6 +36,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,7 +59,12 @@ public class MobileCheckInController {
 
   @Operation(
       operationId = "checkInGID",
-      summary = "Create a PoPP record after Health-ID authentication")
+      summary = "Create a PoPP record after Health-ID authentication",
+      description =
+          "The prefilled body and headers are synthetic examples for isolated local backend tests"
+              + " only; in a Guard-backed deployment, ZETA Guard must supply the patient identity."
+              + " Execute this request, then use the returned poppStatusRecordId for the status"
+              + " query and retrieve the token with the matching token-delivery example.")
   @ApiResponse(
       responseCode = "201",
       description = "PoPP record created",
@@ -83,28 +91,34 @@ public class MobileCheckInController {
       produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<MobileCheckInResponse> checkIn(
       @Parameter(
-              description = "Client ID and version",
+              description = "Client software ID and version; not the ZETA client identity",
+              example = "CLIENT-1/2.1",
               required = true,
               schema = @Schema(ref = "#/components/schemas/UserAgentSchema"))
           @RequestHeader("x-useragent")
           final String userAgent,
       @Parameter(
               description = "KVNR injected by ZETA Guard; mobile client must not set",
+              example = "A123456789",
               required = true,
               schema = @Schema(ref = "#/components/schemas/KVNRSchema"))
           @RequestHeader("x-kvnr")
           final String kvnr,
       @Parameter(
               description = "IK number injected by ZETA Guard; mobile client must not set",
+              example = "123456789",
               required = true,
               schema = @Schema(ref = "#/components/schemas/IKNrSchema"))
           @RequestHeader("x-iknr")
           final String iknr,
+      @Parameter(hidden = true) @RequestAttribute(ZetaClientDataInterceptor.CLIENT_DATA_ATTRIBUTE)
+          final ZetaClientData clientData,
       @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true) @RequestBody
           final MobileCheckInRequest request) {
-    final var clientId = requestValidator.validate(request, userAgent, kvnr, iknr);
+    requestValidator.validate(request, userAgent, kvnr, iknr);
     final var result =
-        recordService.create(kvnr, iknr, request.telematikId(), request.workplaceId(), clientId);
+        recordService.create(
+            kvnr, iknr, request.telematikId(), request.workplaceId(), clientData.clientId());
     final var response =
         new MobileCheckInResponse(
             result.message().getStatus().getValue(), result.message().getId());

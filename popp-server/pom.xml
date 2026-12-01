@@ -7,7 +7,7 @@
   <parent>
     <groupId>de.gematik.refpopp</groupId>
     <artifactId>popp-example-impl-global</artifactId>
-    <version>2.10.0</version>
+    <version>2.11.0</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
 
@@ -149,17 +149,14 @@
     <dependency>
       <groupId>org.bouncycastle</groupId>
       <artifactId>bcprov-jdk18on</artifactId>
-      <version>1.86</version>
     </dependency>
     <dependency>
       <groupId>org.bouncycastle</groupId>
       <artifactId>bcpkix-jdk18on</artifactId>
-      <version>1.86</version>
     </dependency>
     <dependency>
       <groupId>org.bouncycastle</groupId>
       <artifactId>bcutil-jdk18on</artifactId>
-      <version>1.86</version>
       <scope>compile</scope>
     </dependency>
     <!-- Source: https://mvnrepository.com/artifact/de.gematik.pki/gemLibPki -->
@@ -173,6 +170,18 @@
   </dependencies>
 
   <build>
+    <testResources>
+      <testResource>
+        <directory>src/test/resources</directory>
+      </testResource>
+      <testResource>
+        <directory>${project.basedir}/../popp-client/src/main/resources</directory>
+        <targetPath>virtual-card</targetPath>
+        <includes>
+          <include>EGK_80276883110000179858_gema5_popp.xml</include>
+        </includes>
+      </testResource>
+    </testResources>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>

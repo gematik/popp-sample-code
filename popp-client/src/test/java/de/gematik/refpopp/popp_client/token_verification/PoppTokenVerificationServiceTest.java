@@ -82,6 +82,63 @@ class PoppTokenVerificationServiceTest {
   }
 
   @Test
+  void verifyThrowsWhenSignedJwksHasNoExp() throws JOSEException {
+    // given
+    final var ecJwk = new ECKeyGenerator(Curve.P_256).keyID("kid-1").generate();
+    final var signedJwksJwt = buildSignedJwks(ecJwk, "jwk-set+jwt", new Date(), null);
+    final var poppToken = buildPoppToken(ecJwk);
+    final var publicKey = ecJwk.toECPublicKey();
+
+    // when / then
+    assertThatThrownBy(() -> sut.verify(signedJwksJwt, publicKey, poppToken))
+        .isInstanceOf(PoppTokenValidationException.class)
+        .satisfies(
+            e ->
+                assertThat(((PoppTokenValidationException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.TOKEN_MALFORMED));
+  }
+
+  @Test
+  void verifyThrowsWhenSignedJwksIsExpired() throws JOSEException {
+    // given
+    final var ecJwk = new ECKeyGenerator(Curve.P_256).keyID("kid-1").generate();
+    final var now = System.currentTimeMillis();
+    final var signedJwksJwt =
+        buildSignedJwks(
+            ecJwk, "jwk-set+jwt", new Date(now - 90_000_000), new Date(now - 3_600_000));
+    final var poppToken = buildPoppToken(ecJwk);
+    final var publicKey = ecJwk.toECPublicKey();
+
+    // when / then
+    assertThatThrownBy(() -> sut.verify(signedJwksJwt, publicKey, poppToken))
+        .isInstanceOf(PoppTokenValidationException.class)
+        .satisfies(
+            e ->
+                assertThat(((PoppTokenValidationException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.TOKEN_EXPIRED));
+  }
+
+  @Test
+  void verifyThrowsWhenSignedJwksIsOlderThan24Hours() throws JOSEException {
+    // given
+    final var ecJwk = new ECKeyGenerator(Curve.P_256).keyID("kid-1").generate();
+    final var now = System.currentTimeMillis();
+    final var signedJwksJwt =
+        buildSignedJwks(
+            ecJwk, "jwk-set+jwt", new Date(now - 90_000_000), new Date(now + 3_600_000));
+    final var poppToken = buildPoppToken(ecJwk);
+    final var publicKey = ecJwk.toECPublicKey();
+
+    // when / then
+    assertThatThrownBy(() -> sut.verify(signedJwksJwt, publicKey, poppToken))
+        .isInstanceOf(PoppTokenValidationException.class)
+        .satisfies(
+            e ->
+                assertThat(((PoppTokenValidationException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.TOKEN_EXPIRED));
+  }
+
+  @Test
   void verifyThrowsWhenSignedJwksSignatureIsInvalid() throws JOSEException {
     // given
     final var signingKey = new ECKeyGenerator(Curve.P_256).generate();
@@ -363,12 +420,17 @@ class PoppTokenVerificationServiceTest {
   }
 
   private String buildSignedJwksWithTyp(ECKey ecJwk, String typ) throws JOSEException {
+    return buildSignedJwks(
+        ecJwk, typ, new Date(), new Date(System.currentTimeMillis() + 86_400_000));
+  }
+
+  private String buildSignedJwks(ECKey ecJwk, String typ, Date iat, Date exp) throws JOSEException {
     var jwkSetJson = buildJwkSetJson(ecJwk);
     var header =
         new JWSHeader.Builder(JWSAlgorithm.ES256)
             .type(new com.nimbusds.jose.JOSEObjectType(typ))
             .build();
-    var claimsBuilder = new JWTClaimsSet.Builder();
+    var claimsBuilder = new JWTClaimsSet.Builder().issueTime(iat).expirationTime(exp);
     jwkSetJson.forEach(claimsBuilder::claim);
     var signedJwt = new SignedJWT(header, claimsBuilder.build());
     signedJwt.sign(new ECDSASigner(ecJwk));

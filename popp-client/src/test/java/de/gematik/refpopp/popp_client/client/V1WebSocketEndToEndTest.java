@@ -63,6 +63,8 @@ import de.gematik.refpopp.popp_server.scenario.common.orchestrator.MessageOrches
 import de.gematik.refpopp.popp_server.scenario.common.provider.AbstractCardScenarios.Scenario;
 import de.gematik.refpopp.popp_server.scenario.common.provider.CardScenarioProvider;
 import de.gematik.refpopp.popp_server.scenario.common.provider.ScenarioId;
+import de.gematik.refpopp.popp_server.scenario.common.token.UserInfo;
+import de.gematik.refpopp.popp_server.security.ZetaUserInfoInterceptor;
 import de.gematik.refpopp.popp_server.sessionmanagement.LogicalSessionId;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer;
 import io.ktor.client.plugins.logging.LogLevel;
@@ -71,6 +73,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -84,7 +87,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.http.HttpHeaders;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -95,10 +97,10 @@ import tools.jackson.databind.ObjectMapper;
  * Verifies the v1 WebSocket exchange between the client and server across serialized JSON frames.
  *
  * <p>The test connects the real client message handling to the server's {@link WebSocketHandler}
- * through an in-memory transport. Card and connector I/O and the server scenario orchestrator are
- * simulated, so no network, card reader, or external service is required. The scenarios protect
- * request correlation without outer session IDs, sequential connection reuse, error recovery, and
- * concurrency across separate connections.
+ * through an in-memory transport. Card and connector I/O, the validated handshake identity, and the
+ * server scenario orchestrator are simulated, so no network, card reader, or external service is
+ * required. The scenarios protect request correlation without outer session IDs, sequential
+ * connection reuse, error recovery, and concurrency across separate connections.
  *
  * <p>Service orchestration is isolated in {@link CommunicationServiceTest}; focused client-side
  * protocol and request-context interactions are covered by {@link
@@ -428,7 +430,11 @@ class V1WebSocketEndToEndTest {
 
     final var serverSession = mock(WebSocketSession.class);
     when(serverSession.getId()).thenReturn(transportId);
-    when(serverSession.getHandshakeHeaders()).thenReturn(new HttpHeaders());
+    when(serverSession.getAttributes())
+        .thenReturn(
+            Map.of(
+                ZetaUserInfoInterceptor.USER_INFO_ATTRIBUTE,
+                new UserInfo("actor-" + transportId, "1.2.276.0.76.4.50", null, null)));
     when(serverSession.isOpen()).thenReturn(true);
     final var clientFrames = new CopyOnWriteArrayList<String>();
     final var serverFrames = new CopyOnWriteArrayList<String>();

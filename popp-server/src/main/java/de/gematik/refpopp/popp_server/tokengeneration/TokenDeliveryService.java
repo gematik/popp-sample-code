@@ -24,6 +24,8 @@ import de.gematik.refpopp.popp_server.controller.dto.TokenDeliveryItem;
 import de.gematik.refpopp.popp_server.controller.dto.TokenDeliveryResponse;
 import de.gematik.refpopp.popp_server.model.PoppTokenGenerationStatus;
 import de.gematik.refpopp.popp_server.scenario.common.token.PoppTokenCreator;
+import de.gematik.refpopp.popp_server.scenario.common.token.UserInfo;
+import de.gematik.refpopp.popp_server.security.InvalidZetaUserInfoException;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -48,7 +50,17 @@ public class TokenDeliveryService {
 
   @Transactional
   public TokenDeliveryResponse deliver(
-      final String telematikId, final List<String> workplaceIds, final int limit) {
+      final UserInfo userInfo,
+      final String requestedTelematikId,
+      final List<String> workplaceIds,
+      final int limit) {
+    if (userInfo == null || userInfo.identifier() == null || userInfo.identifier().isBlank()) {
+      throw new InvalidZetaUserInfoException("Missing authenticated Telematik-ID");
+    }
+    final var telematikId = userInfo.identifier();
+    if (!telematikId.equals(requestedTelematikId)) {
+      throw new TokenDeliveryForbiddenException();
+    }
     if (!lookupService.hasMatchingRecords(telematikId, workplaceIds)) {
       throw new TokenDeliveryNotFoundException();
     }

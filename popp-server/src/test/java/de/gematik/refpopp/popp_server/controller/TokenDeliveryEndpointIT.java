@@ -20,9 +20,12 @@
 
 package de.gematik.refpopp.popp_server.controller;
 
+import static de.gematik.refpopp.popp_server.security.ZetaClientDataTestData.clientDataHeader;
+import static de.gematik.refpopp.popp_server.security.ZetaUserInfoTestData.userInfoHeader;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import de.gematik.refpopp.popp_server.certificates.CertificateProviderService;
@@ -32,6 +35,8 @@ import de.gematik.refpopp.popp_server.model.PoppTokenGenerationStatus;
 import de.gematik.refpopp.popp_server.repository.PoppMessageRecordRepository;
 import de.gematik.refpopp.popp_server.repository.PoppTokenGenerationRecordRepository;
 import de.gematik.refpopp.popp_server.scenario.BaseIntegrationTest;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataResolver;
+import de.gematik.refpopp.popp_server.security.ZetaUserInfoResolver;
 import de.gematik.refpopp.popp_server.security.jwk.JwkKidGenerator;
 import java.security.interfaces.ECPublicKey;
 import java.time.Duration;
@@ -41,6 +46,8 @@ import java.util.UUID;
 import org.jose4j.jws.JsonWebSignature;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -102,6 +109,114 @@ class TokenDeliveryEndpointIT extends BaseIntegrationTest {
     assertThat(emptyResponse.get("hasmore").asBoolean()).isFalse();
   }
 
+  @Test
+  void bindsMobileCheckInRecipientsToTheirAuthenticatedTokenRecipients() throws Exception {
+    final var actor = "actor-" + UUID.randomUUID();
+    final var otherActor = "actor-" + UUID.randomUUID();
+    final var ownId = checkIn(actor);
+    final var foreignId = checkIn(otherActor);
+    final var ownRecord = recordRepository.findById(ownId).orElseThrow();
+    final var foreignRecord = recordRepository.findById(foreignId).orElseThrow();
+    final var ownMessage = messageRepository.findById(ownId).orElseThrow();
+    final var foreignMessage = messageRepository.findById(foreignId).orElseThrow();
+
+    for (final var requestedActor :
+        List.of(otherActor, "unknown-" + UUID.randomUUID(), " " + actor, actor + " ")) {
+      mockMvc
+          .perform(
+              post(ENDPOINT)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .header("x-useragent", "CLIENT-1/2.1")
+                  .header(ZetaUserInfoResolver.HEADER_NAME, userInfoHeader(actor))
+                  .content("{\"telematikId\":\"" + requestedActor + "\",\"limit\":100}"))
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.errorCode").value("telematikIdMismatch"))
+          .andExpect(jsonPath("$.popptokens").doesNotExist());
+      assertThat(messageRepository.findById(ownId).orElseThrow()).isEqualTo(ownMessage);
+      assertThat(messageRepository.findById(foreignId).orElseThrow()).isEqualTo(foreignMessage);
+      assertThat(recordRepository.findById(ownId).orElseThrow()).isEqualTo(ownRecord);
+      assertThat(recordRepository.findById(foreignId).orElseThrow()).isEqualTo(foreignRecord);
+    }
+
+    final var ownResponse = request(actor, "[]", 100);
+    assertThat(ownResponse.path("popptokens").size()).isEqualTo(1);
+    assertThat(ownResponse.path("popptokens").get(0).path("poppStatusRecordId").asString())
+        .isEqualTo(ownId.toString());
+    assertSignedToken(
+        ownResponse.path("popptokens").get(0).path("token").asString(),
+        actor,
+        ownRecord.getTimestamp());
+    assertThat(ownResponse.path("hasmore").asBoolean()).isFalse();
+    assertDelivered(ownId);
+    assertThat(messageRepository.findById(foreignId).orElseThrow()).isEqualTo(foreignMessage);
+    assertThat(recordRepository.findById(foreignId).orElseThrow()).isEqualTo(foreignRecord);
+
+    final var foreignResponse = request(otherActor, "[\"shared-workplace\"]", 100);
+    assertThat(foreignResponse.path("popptokens").size()).isEqualTo(1);
+    assertThat(foreignResponse.path("popptokens").get(0).path("poppStatusRecordId").asString())
+        .isEqualTo(foreignId.toString());
+    assertSignedToken(
+        foreignResponse.path("popptokens").get(0).path("token").asString(),
+        otherActor,
+        foreignRecord.getTimestamp());
+    assertDelivered(foreignId);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource(
+      "de.gematik.refpopp.popp_server.security.ZetaUserInfoTestData#invalidIdentityHeaders")
+  void rejectsInvalidIdentityWithoutChangingPendingRecords(
+      final String description, final List<String> identityHeaders) throws Exception {
+    final var actor = "actor-" + UUID.randomUUID();
+    final var id = persist(actor, null, Instant.now().minusSeconds(60));
+    final var originalMessage = messageRepository.findById(id).orElseThrow();
+    final var originalRecord = recordRepository.findById(id).orElseThrow();
+    final var body = "{\"telematikId\":\"" + actor + "\",\"limit\":1}";
+    final var request =
+        post(ENDPOINT)
+            .contentType(MediaType.APPLICATION_JSON)
+            .header("x-useragent", "CLIENT-1/2.1")
+            .content(body);
+    identityHeaders.forEach(value -> request.header(ZetaUserInfoResolver.HEADER_NAME, value));
+    mockMvc
+        .perform(request)
+        .andExpect(status().isUnauthorized())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.errorCode").value("invalidUserInfo"))
+        .andExpect(jsonPath("$.popptokens").doesNotExist());
+    assertThat(messageRepository.findById(id).orElseThrow()).isEqualTo(originalMessage);
+    assertThat(recordRepository.findById(id).orElseThrow()).isEqualTo(originalRecord);
+  }
+
+  private UUID checkIn(final String actor) throws Exception {
+    final var result =
+        mockMvc
+            .perform(
+                post("/popp/patient/api/v1/mobile/checkin")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header(ZetaClientDataResolver.HEADER_NAME, clientDataHeader("guard-client"))
+                    .header("x-useragent", "CLIENT-1/2.1")
+                    .header("x-kvnr", "A123456789")
+                    .header("x-iknr", "123456789")
+                    .content(
+                        """
+                        {"telematikId":"%s","workplaceId":"shared-workplace"}
+                        """
+                            .formatted(actor)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.state").value("pending"))
+            .andReturn();
+    final var id =
+        UUID.fromString(
+            mapper
+                .readTree(result.getResponse().getContentAsString())
+                .path("poppStatusRecordId")
+                .asString());
+    createdIds.add(id);
+    assertThat(recordRepository.findById(id).orElseThrow().getActorId()).isEqualTo(actor);
+    return id;
+  }
+
   private JsonNode request(String actor, String workplaces, int limit) throws Exception {
     final var body =
         """
@@ -114,6 +229,7 @@ class TokenDeliveryEndpointIT extends BaseIntegrationTest {
                 post(ENDPOINT)
                     .contentType(MediaType.APPLICATION_JSON)
                     .header("x-useragent", "CLIENT-1/2.1")
+                    .header(ZetaUserInfoResolver.HEADER_NAME, userInfoHeader(actor))
                     .content(body))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))

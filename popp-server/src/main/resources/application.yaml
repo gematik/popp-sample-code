@@ -39,7 +39,6 @@ server:
 jwt-token:
   popp:
     issuer: "http://popp-server:8443"
-    actor-id: "telematik-id"
     actor-profession-oid: "1.2.276.0.76.4.50"
     authorization-details: "details"
   connector:
@@ -51,6 +50,9 @@ popp:
       cron: "${POPP_EXPIRATION_CRON:0 0 * * * *}"
 
 certificates:
+  # false skips the revocation check of eGK certificates (development and tests only)
+  ehc-ocsp:
+    enabled: ${EHC_OCSP_ENABLED:true}
   ocsp:
     provider: ${OCSP_PROVIDER:rest} # rest, classpath
     rest:

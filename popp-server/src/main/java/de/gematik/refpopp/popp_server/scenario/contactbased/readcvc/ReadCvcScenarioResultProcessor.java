@@ -31,6 +31,7 @@ import de.gematik.refpopp.popp_server.scenario.common.provider.StepId;
 import de.gematik.refpopp.popp_server.scenario.common.result.ScenarioResult;
 import de.gematik.refpopp.popp_server.scenario.common.result.ScenarioResultProcessor;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionAccessor;
+import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer.SessionStorageKey;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -82,13 +83,19 @@ public class ReadCvcScenarioResultProcessor implements ScenarioResultProcessor {
   }
 
   private void checkEhcG21Cards(final String sessionId, final ScenarioResult scenarioResult) {
-    cvcProcessor.createAndValidateCvc(
-        sessionId, scenarioResult, StepId.READ_END_ENTITY_CV_CERTIFICATE);
-    cvcProcessor.createAndValidateCvcCa(
-        sessionId, scenarioResult, StepId.READ_SUB_CA_CV_CERTIFICATE);
-    final var importableCvcs = buildTrustedChannelCvcChain(sessionId, scenarioResult);
-    final var trustedChannelSteps = createTrustedChannelSteps(sessionId, importableCvcs);
-    sessionAccessor.storeAdditionalSteps(sessionId, trustedChannelSteps);
+    try (final var cardCvc =
+        cvcProcessor.createAndValidateCvc(
+            sessionId, scenarioResult, StepId.READ_END_ENTITY_CV_CERTIFICATE)) {
+      cvcProcessor.createAndValidateCvcCa(
+          sessionId, scenarioResult, StepId.READ_SUB_CA_CV_CERTIFICATE);
+      final var importableCvcs = buildTrustedChannelCvcChain(sessionId, scenarioResult);
+      final var trustedChannelSteps = createTrustedChannelSteps(sessionId, importableCvcs);
+      sessionAccessor.storeSessionData(
+          sessionId,
+          SessionStorageKey.ELC_CARD_PUBLIC_KEY,
+          CvCertificateSupport.publicKeyBytes(cardCvc));
+      sessionAccessor.storeAdditionalSteps(sessionId, trustedChannelSteps);
+    }
   }
 
   private List<CvCertificate> buildTrustedChannelCvcChain(

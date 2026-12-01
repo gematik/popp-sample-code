@@ -22,7 +22,10 @@ package de.gematik.refpopp.popp_server.certificates;
 
 import de.gematik.poppcommons.api.enums.BdeErrorCode;
 import de.gematik.poppcommons.api.exceptions.KeyStoreException;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.util.Locale;
 import org.springframework.core.io.Resource;
 
 /**
@@ -42,10 +45,16 @@ public class KeyStoreLoader {
 
   public KeyStore load() throws KeyStoreException {
     try (final var is = truststoreLocation.getInputStream()) {
-      final var truststore = KeyStore.getInstance(KeyStore.getDefaultType());
+      final var type = KeyStore.getDefaultType();
+      // gemLibPki prioritizes BC, whose JKS support cannot load private-key entries.
+      final var truststore =
+          switch (type.toLowerCase(Locale.ROOT)) {
+            case "jks", "pkcs12" -> KeyStore.getInstance(type, "SUN");
+            default -> KeyStore.getInstance(type);
+          };
       truststore.load(is, truststorePassword.toCharArray());
       return truststore;
-    } catch (final Exception e) {
+    } catch (final GeneralSecurityException | IOException e) {
       throw new KeyStoreException(
           "Could not load key store " + e.getMessage(), BdeErrorCode.SERVICE_INTERNAL_SERVER_ERROR);
     }

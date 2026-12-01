@@ -21,6 +21,8 @@
 package de.gematik.refpopp.popp_server.controller;
 
 import de.gematik.refpopp.popp_server.controller.dto.CheckInStatusResponse;
+import de.gematik.refpopp.popp_server.security.ZetaClientData;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataInterceptor;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -36,6 +38,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.InitBinder;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -77,7 +80,10 @@ public class MobileCheckInStatusController {
           The poppStatusRecordId identifies the PoPP record of the check-in
           process.
           The PoPP-Service reads the record and generates a response with the
-          current status of the PoPP-Token generation.
+          current status of the PoPP-Token generation only when the client_id
+          supplied by the trusted ZETA Guard exactly matches the stored client_id.
+          Unknown identifiers and identifiers belonging to another client return
+          the same 404 response.
           """)
   @SecurityRequirements
   @ApiResponse(
@@ -105,11 +111,15 @@ public class MobileCheckInStatusController {
               examples = @ExampleObject(value = "{\"errorCode\":\"malformedRequest\"}")))
   @ApiResponse(
       responseCode = "404",
-      description = "HttpStatus.NOT_FOUND (404)",
+      description = "Status identifier unknown for this client",
       content =
           @Content(
               schema = @Schema(ref = "#/components/schemas/ErrorType"),
-              examples = @ExampleObject(value = "{\"errorCode\":\"noResource\"}")))
+              examples =
+                  @ExampleObject(
+                      value =
+                          "{\"errorCode\":\"noResource\","
+                              + "\"errorDetail\":\"Status identifier unknown for this client\"}")))
   @ApiResponse(
       responseCode = "500",
       description = "HttpStatus.INTERNAL_SERVER_ERROR (500)",
@@ -121,12 +131,17 @@ public class MobileCheckInStatusController {
   public CheckInStatusResponse readStatus(
       @Parameter(
               description =
-                  "Request to read the status of PoPP-Token generation to a poppStatusRecordId",
+                  "Use the poppStatusRecordId returned by check-in. The prefilled UUID identifies a"
+                      + " Liquibase demo record owned by the synthetic client-instance-1, if"
+                      + " present in this database.",
+              example = "ad969c8e-c84f-4e3f-bcc9-41766bc1b174",
               required = true,
               schema = @Schema(ref = "#/components/schemas/PoppStatusRecordIdSchema"))
           @RequestParam("statusrequest")
-          final UUID statusRequest) {
-    final var message = recordService.readStatus(statusRequest);
+          final UUID statusRequest,
+      @Parameter(hidden = true) @RequestAttribute(ZetaClientDataInterceptor.CLIENT_DATA_ATTRIBUTE)
+          final ZetaClientData clientData) {
+    final var message = recordService.readStatus(statusRequest, clientData.clientId());
     return new CheckInStatusResponse(message.getStatus().getValue(), message.getId());
   }
 }

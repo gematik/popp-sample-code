@@ -37,7 +37,7 @@ public class MobileCheckInRequestValidator {
     this.validator = validator;
   }
 
-  public String validate(
+  public void validate(
       final MobileCheckInRequest request,
       final String userAgent,
       final String kvnr,
@@ -64,6 +64,5 @@ public class MobileCheckInRequestValidator {
               .toList();
       throw new InvalidMobileCheckInRequestException("Invalid request fields: " + fields);
     }
-    return UserAgentHeader.clientId(userAgent);
   }
 }

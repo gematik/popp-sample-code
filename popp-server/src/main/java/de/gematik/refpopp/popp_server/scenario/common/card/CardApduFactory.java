@@ -20,8 +20,6 @@
 
 package de.gematik.refpopp.popp_server.scenario.common.card;
 
-import de.gematik.openhealth.crypto.CryptoException;
-import de.gematik.openhealth.crypto.Openhealth_cryptoKt;
 import de.gematik.openhealth.healthcard.ApduException;
 import de.gematik.openhealth.healthcard.CommandBuilderException;
 import de.gematik.openhealth.healthcard.HealthCardCommand;
@@ -52,24 +50,14 @@ public class CardApduFactory {
   private static final byte[] EGK_AID = HEX_FORMAT.parseHex("D2760001448000");
   private static final byte[] DF_ESIGN_AID = HEX_FORMAT.parseHex("A000000167455349474E");
   private final byte[] trustedChannelKeyReference;
-  private final ElcEphemeralPublicKeyGenerator elcEphemeralPublicKeyGenerator;
 
   @Autowired
   public CardApduFactory(final CertificateProviderService certificateProviderService) {
-    this(
-        CvCertificateSupport.chrBytes(certificateProviderService.getCvEndEntityCertificate()),
-        Openhealth_cryptoKt::generateElcEphemeralPublicKey);
+    this(CvCertificateSupport.chrBytes(certificateProviderService.getCvEndEntityCertificate()));
   }
 
   CardApduFactory(final byte[] trustedChannelKeyReference) {
-    this(trustedChannelKeyReference, Openhealth_cryptoKt::generateElcEphemeralPublicKey);
-  }
-
-  CardApduFactory(
-      final byte[] trustedChannelKeyReference,
-      final ElcEphemeralPublicKeyGenerator elcEphemeralPublicKeyGenerator) {
     this.trustedChannelKeyReference = trustedChannelKeyReference.clone();
-    this.elcEphemeralPublicKeyGenerator = elcEphemeralPublicKeyGenerator;
   }
 
   public String selectMasterFile() {
@@ -134,16 +122,10 @@ public class CardApduFactory {
         false);
   }
 
-  public String generalAuthenticateElcStep2(final byte[] cvc) {
-    try {
-      final var ephemeralPublicKey = elcEphemeralPublicKeyGenerator.generate(cvc);
-      return toHex(
-          command(
-              () -> HealthCardCommand.Companion.generalAuthenticateElcStep2(ephemeralPublicKey)),
-          false);
-    } catch (final CryptoException e) {
-      throw new IllegalStateException(e);
-    }
+  public String generalAuthenticateElcStep2(final byte[] ephemeralPublicKey) {
+    return toHex(
+        command(() -> HealthCardCommand.Companion.generalAuthenticateElcStep2(ephemeralPublicKey)),
+        false);
   }
 
   public String selectDfEsign() {
@@ -178,10 +160,5 @@ public class CardApduFactory {
   @FunctionalInterface
   private interface ThrowingSupplier<T> {
     T get() throws CommandBuilderException;
-  }
-
-  @FunctionalInterface
-  interface ElcEphemeralPublicKeyGenerator {
-    byte[] generate(byte[] cvc) throws CryptoException;
   }
 }

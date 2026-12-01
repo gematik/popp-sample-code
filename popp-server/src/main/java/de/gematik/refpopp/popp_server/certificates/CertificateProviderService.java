@@ -39,7 +39,6 @@ import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.security.cert.X509Certificate;
 import java.util.Set;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -67,9 +66,6 @@ public class CertificateProviderService {
   @Value("${certificates.identities-location}")
   private String identitiesLocation;
 
-  @Value("${certificates.root}")
-  private ClassPathResource rootCertificateResource;
-
   @Value("${certificates.cvc-certificate}")
   private ClassPathResource cvcSubCertificateResource;
 
@@ -91,26 +87,22 @@ public class CertificateProviderService {
   @Value("${certificates.cvc-popp-service-private-key}")
   private ClassPathResource cvcPoppServicePrivateKeyResource;
 
-  @Getter private X509Certificate rootCertificate;
   @Getter private CvcDirectory cvcDirectory;
   @Getter private CvCertificate cvcSubCertificate;
   @Getter private CvCertificate cvEndEntityCertificate;
   @Getter private KeyStoreData keyStoreDataConnector;
   @Getter private KeyStoreData keyStoreDataPoppToken;
 
-  private final X509CertificateParser x509CertificateParser;
   private final CvCertificateParser cvCertificateParser;
   private final ConfiguredTrustedChannelIdentityValidator configuredTrustedChannelIdentityValidator;
   private final KeyStoreService keyStoreService;
   private final ResourceLoader resourceLoader;
 
   public CertificateProviderService(
-      final X509CertificateParser x509CertificateParser,
       final CvCertificateParser cvCertificateParser,
       final ConfiguredTrustedChannelIdentityValidator configuredTrustedChannelIdentityValidator,
       final KeyStoreService keyStoreService,
       final ResourceLoader resourceLoader) {
-    this.x509CertificateParser = x509CertificateParser;
     this.cvCertificateParser = cvCertificateParser;
     this.configuredTrustedChannelIdentityValidator = configuredTrustedChannelIdentityValidator;
     this.keyStoreService = keyStoreService;
@@ -120,8 +112,6 @@ public class CertificateProviderService {
   @PostConstruct
   void loadCertificates() {
     log.debug("| Entering loadCertificates");
-
-    this.rootCertificate = x509CertificateParser.parse(rootCertificateResource);
 
     final var identitiesPath = resolveIdentitiesPath();
     log.info("| Loading trusted CVC directory from {}", identitiesPath);
@@ -238,6 +228,7 @@ public class CertificateProviderService {
         attrs = PosixFilePermissions.asFileAttribute(perms);
       }
     } catch (final IOException ignored) {
+      // The file store cannot be inspected; fall back to the default temp directory permissions.
     }
 
     if (attrs != null) {

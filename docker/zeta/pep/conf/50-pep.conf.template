@@ -1,6 +1,7 @@
 server {
     listen 80;
     server_name popp-zeta-pep;
+    pep_forward_client_data on;
     location /popp/practitioner/api/v1/token-generation-ehc {
     # root /usr/share/nginx/html;
 
@@ -38,4 +39,3 @@ server {
     autoindex     off;
     }
 }
-

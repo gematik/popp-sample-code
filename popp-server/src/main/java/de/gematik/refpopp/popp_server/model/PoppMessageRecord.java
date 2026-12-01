@@ -43,7 +43,7 @@ public class PoppMessageRecord {
   @Convert(converter = PoppTokenGenerationStatusConverter.class)
   private PoppTokenGenerationStatus status = PoppTokenGenerationStatus.PENDING;
 
-  @Column(name = "client_id", nullable = false)
+  @Column(name = "client_id", nullable = false, columnDefinition = "text")
   private String clientId;
 
   @Column(name = "created_at", nullable = false)

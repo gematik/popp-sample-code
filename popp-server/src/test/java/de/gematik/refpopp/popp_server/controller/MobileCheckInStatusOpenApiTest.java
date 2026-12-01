@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import de.gematik.refpopp.popp_server.configuration.MobileCheckInOpenApiConfiguration;
 import de.gematik.refpopp.popp_server.configuration.PoppOpenApiConfiguration;
 import de.gematik.refpopp.popp_server.configuration.TokenDeliveryOpenApiConfiguration;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataResolver;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordService;
 import de.gematik.refpopp.popp_server.tokengeneration.TokenDeliveryRequestValidator;
 import de.gematik.refpopp.popp_server.tokengeneration.TokenDeliveryService;
@@ -42,6 +43,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @WebMvcTest({MobileCheckInStatusController.class, TokenDeliveryController.class})
@@ -64,9 +66,8 @@ class MobileCheckInStatusOpenApiTest {
   @MockitoBean private TokenDeliveryService deliveryService;
 
   @Test
-  void documentsStatusOperationWithoutChangingTokenDeliverySchemas() throws Exception {
-    final var result = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
-    final var document = new ObjectMapper().readTree(result.getResponse().getContentAsString());
+  void documentsStatusOperationAndParameters() throws Exception {
+    final var document = loadDocument();
     final var operation =
         document
             .path("paths")
@@ -76,17 +77,38 @@ class MobileCheckInStatusOpenApiTest {
     assertThat(operation.path("tags").toString()).hasToString("[\"status popp\"]");
     assertThat(operation.path("security").toString()).hasToString("[]");
     assertThat(operation.has("requestBody")).isFalse();
+    assertThat(operation.path("description").asString())
+        .contains("client_id", "exactly matches", "same 404 response");
 
     final var parameters = operation.path("parameters");
-    assertThat(parameters.size()).isEqualTo(1);
+    assertThat(parameters.size()).isEqualTo(2);
     final var parameter = parameters.get(0);
     assertThat(parameter.path("name").asString()).isEqualTo("statusrequest");
     assertThat(parameter.path("in").asString()).isEqualTo("query");
     assertThat(parameter.path("required").asBoolean()).isTrue();
+    assertThat(parameter.path("example").asString())
+        .isEqualTo("ad969c8e-c84f-4e3f-bcc9-41766bc1b174");
     assertThat(parameter.path("schema").path("$ref").asString())
         .isEqualTo("#/components/schemas/PoppStatusRecordIdSchema");
     assertThat(parameter.path("schema").size()).isEqualTo(1);
+    final var clientData = parameters.get(1);
+    assertThat(clientData.path("name").asString()).isEqualTo(ZetaClientDataResolver.HEADER_NAME);
+    assertThat(clientData.path("in").asString()).isEqualTo("header");
+    assertThat(clientData.path("required").asBoolean()).isTrue();
+    assertThat(clientData.path("x-injected-by").asString()).isEqualTo("ZETA Guard");
+    assertThat(clientData.path("x-client-visible").asBoolean()).isFalse();
+    assertThat(clientData.path("description").asString())
+        .contains("Mobile clients must not set this header", "not authentication");
+  }
 
+  @Test
+  void documentsStatusResponsesWithoutChangingTokenDeliverySchemas() throws Exception {
+    final var document = loadDocument();
+    final var operation =
+        document
+            .path("paths")
+            .path("/popp/patient/api/v1/mobile/checkin/poppStatusRecordId")
+            .path("get");
     final var schemas = document.path("components").path("schemas");
     final var response = schemas.path("StatusPoPPTokenGenerationSchema");
     assertThat(response.path("required").isMissingNode()).isTrue();
@@ -101,6 +123,13 @@ class MobileCheckInStatusOpenApiTest {
         .isEqualTo("uuid");
 
     final var responses = operation.path("responses");
+    assertThat(responses.path("404").path("description").asString())
+        .isEqualTo("Status identifier unknown for this client");
+    final var notFoundExample =
+        responses.path("404").path("content").path("application/json").path("example");
+    assertThat(notFoundExample.path("errorCode").asString()).isEqualTo("noResource");
+    assertThat(notFoundExample.path("errorDetail").asString())
+        .isEqualTo("Status identifier unknown for this client");
     assertThat(responses.size()).isEqualTo(4);
     assertThat(
             responses
@@ -147,5 +176,10 @@ class MobileCheckInStatusOpenApiTest {
         .isEqualTo("#/components/schemas/ErrorSchema");
     assertThat(schemas.path("ErrorSchema").path("required").toString())
         .hasToString("[\"errorCode\"]");
+  }
+
+  private JsonNode loadDocument() throws Exception {
+    final var result = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
+    return new ObjectMapper().readTree(result.getResponse().getContentAsString());
   }
 }

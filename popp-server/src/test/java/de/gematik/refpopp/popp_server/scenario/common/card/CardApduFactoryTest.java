@@ -21,11 +21,9 @@
 package de.gematik.refpopp.popp_server.scenario.common.card;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import de.gematik.openhealth.crypto.CryptoException;
 import de.gematik.refpopp.popp_server.certificates.CertificateProviderService;
 import de.gematik.refpopp.popp_server.certificates.CvcFactory;
 import java.io.IOException;
@@ -80,16 +78,11 @@ class CardApduFactoryTest {
   }
 
   @Test
-  void buildsElcStep2FromInjectedEphemeralKey() throws IOException {
-    final byte[] cvcBytes =
-        Files.readAllBytes(
-            Path.of("src/main/resources/certificates/cvc/80276001011699902101-cvc-flag0.crt"));
+  void buildsElcStep2FromRequestEphemeralPublicKey() {
     final byte[] ephemeralPublicKey = new byte[65];
     IntStream.range(0, ephemeralPublicKey.length)
         .forEach(index -> ephemeralPublicKey[index] = (byte) (index == 0 ? 0x04 : index));
-    sut = new CardApduFactory(TRUSTED_CHANNEL_CHR, cvc -> ephemeralPublicKey);
-
-    final var commandApdu = sut.generalAuthenticateElcStep2(cvcBytes);
+    final var commandApdu = sut.generalAuthenticateElcStep2(ephemeralPublicKey);
 
     assertThat(commandApdu)
         .isEqualTo("00860000457c438541" + HEX_FORMAT.formatHex(ephemeralPublicKey));
@@ -108,19 +101,5 @@ class CardApduFactoryTest {
 
     assertThat(sut.generalAuthenticateMutualAuthenticationStep1())
         .isEqualTo("10860000107c0ec30c000a8027600101169990210100");
-  }
-
-  @Test
-  void generalAuthenticateElcStep2WrapsCryptoException() {
-    sut =
-        new CardApduFactory(
-            TRUSTED_CHANNEL_CHR,
-            cvc -> {
-              throw new CryptoException.Crypto("invalid cvc");
-            });
-
-    assertThatThrownBy(() -> sut.generalAuthenticateElcStep2(new byte[] {0x01}))
-        .isInstanceOf(IllegalStateException.class)
-        .hasCauseInstanceOf(CryptoException.class);
   }
 }

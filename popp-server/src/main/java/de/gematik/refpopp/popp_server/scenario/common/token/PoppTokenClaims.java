@@ -38,11 +38,9 @@ import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-@Slf4j
 @Component
 class PoppTokenClaims {
 
@@ -51,9 +49,6 @@ class PoppTokenClaims {
 
   @Value("${jwt-token.popp.version:1.0.0}")
   private String version;
-
-  @Value("${jwt-token.popp.actor-id:telematik-id}")
-  private String actorId;
 
   @Value("${jwt-token.popp.actor-profession-oid:1.2.276.0.76.4.50}")
   private String actorProfessionOid;
@@ -68,6 +63,7 @@ class PoppTokenClaims {
   }
 
   Map<String, Object> createPoppClaims(final X509Data x509Data, final String sessionId) {
+    final var userInfo = getUserInfo(sessionId);
     final var claims = new HashMap<String, Object>();
     claims.put(EnumTokenClaimsKey.VERSION.getKeyValue(), version);
     claims.put(EnumTokenClaimsKey.ISSUER.getKeyValue(), issuer);
@@ -76,10 +72,8 @@ class PoppTokenClaims {
     claims.put(EnumTokenClaimsKey.PATIENT_PROOF_TIME.getKeyValue(), getPatientProofTime(sessionId));
     claims.put(EnumTokenClaimsKey.PATIENT_ID.getKeyValue(), x509Data.getSubject().kvNr());
     claims.put(EnumTokenClaimsKey.INSURER_ID.getKeyValue(), x509Data.getSubject().ikNr());
-    final var identifier = getActorId(sessionId);
-    claims.put(EnumTokenClaimsKey.ACTOR_ID.getKeyValue(), identifier);
-    final var professionOid = getProfessionOid(sessionId);
-    claims.put(EnumTokenClaimsKey.ACTOR_PROFESSION_OID.getKeyValue(), professionOid);
+    claims.put(EnumTokenClaimsKey.ACTOR_ID.getKeyValue(), userInfo.identifier());
+    claims.put(EnumTokenClaimsKey.ACTOR_PROFESSION_OID.getKeyValue(), userInfo.professionOID());
     claims.put(EnumTokenClaimsKey.AUTHORIZATION_DETAILS.getKeyValue(), authorizationDetails);
     return claims;
   }
@@ -101,28 +95,25 @@ class PoppTokenClaims {
     return claims;
   }
 
-  private String getProfessionOid(String sessionId) {
-    return sessionContainer
-        .<UserInfo>retrieveSessionData(
-            sessionId, SessionContainer.SessionStorageKey.ZETA_USER_INFO, UserInfo.class)
-        .map(UserInfo::professionOID)
-        .orElseGet(
-            () -> {
-              log.warn("No professionOid found in session, using default");
-              return actorProfessionOid;
-            });
-  }
-
-  private String getActorId(String sessionId) {
-    return sessionContainer
-        .<UserInfo>retrieveSessionData(
-            sessionId, SessionContainer.SessionStorageKey.ZETA_USER_INFO, UserInfo.class)
-        .map(UserInfo::identifier)
-        .orElseGet(
-            () -> {
-              log.warn("No identifier (actorId) found in session, using default");
-              return actorId;
-            });
+  private UserInfo getUserInfo(final String sessionId) {
+    final var userInfo =
+        sessionContainer
+            .<UserInfo>retrieveSessionData(
+                sessionId, SessionContainer.SessionStorageKey.ZETA_USER_INFO, UserInfo.class)
+            .orElseThrow(
+                () ->
+                    new ScenarioException(
+                        sessionId,
+                        "Validated ZETA user info missing from token request",
+                        BdeErrorCode.MISSING_HEADER_USERINFO));
+    if (userInfo.identifier() == null
+        || userInfo.identifier().isBlank()
+        || userInfo.professionOID() == null
+        || userInfo.professionOID().isBlank()) {
+      throw new ScenarioException(
+          sessionId, "Invalid ZETA user info in token request", BdeErrorCode.ERROR_HEADER_USERINFO);
+    }
+    return userInfo;
   }
 
   private Long getPatientProofTime(final String sessionId) {

@@ -57,11 +57,13 @@ public class PoppTokenGenerationRecordService {
    * Returns an existing pending message for the patient and actor, or creates and persists a new
    * message together with its associated PoPP data.
    *
+   * <p>Reusing a pending message preserves its original client binding, even for another client.
+   *
    * @param patientId the insured person's identifier
    * @param insurerId the health insurer identifier
    * @param actorId the actor's Telematik ID
    * @param workplaceId the workplace identifier
-   * @param clientId the identifier of the requesting client
+   * @param clientId the unchanged client identifier from the validated ZETA Guard client context
    * @return the pending message and whether it was newly persisted
    */
   @Transactional
@@ -90,16 +92,17 @@ public class PoppTokenGenerationRecordService {
   }
 
   /**
-   * Reads the stored status message independently of the associated PoPP data record.
+   * Reads the requesting client's stored status message independently of the associated PoPP data.
    *
    * @param messageId the message record identifier
+   * @param clientId the unchanged client identifier from the validated ZETA Guard client context
    * @return the existing message record without changing its status
-   * @throws PoppTokenGenerationRecordNotFoundException if no message exists for the identifier
+   * @throws PoppTokenGenerationRecordNotFoundException if no message exists for this client and ID
    */
   @Transactional(readOnly = true)
-  public PoppMessageRecord readStatus(final UUID messageId) {
+  public PoppMessageRecord readStatus(final UUID messageId, final String clientId) {
     return messageRepository
-        .findById(messageId)
+        .findByIdAndClientId(messageId, clientId)
         .orElseThrow(() -> new PoppTokenGenerationRecordNotFoundException(messageId));
   }
 

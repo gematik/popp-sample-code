@@ -27,18 +27,22 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import de.gematik.refpopp.popp_server.handler.WebSocketHandler;
+import de.gematik.refpopp.popp_server.security.ZetaUserInfoInterceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistration;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 
 @ExtendWith(MockitoExtension.class)
 class WebSocketConfigTest {
 
   @InjectMocks private WebSocketConfig webSocketConfig;
+  @Mock private ZetaUserInfoInterceptor userInfoInterceptor;
 
   @BeforeEach
   void setUp() {
@@ -52,6 +56,9 @@ class WebSocketConfigTest {
   void registerWebSocketHandlersRegistersHandler() {
     // given
     final var registry = mock(WebSocketHandlerRegistry.class);
+    final var registration = mock(WebSocketHandlerRegistration.class);
+    org.mockito.Mockito.when(registry.addHandler(any(WebSocketHandler.class), any(String.class)))
+        .thenReturn(registration);
 
     // when
     webSocketConfig.registerWebSocketHandlers(registry);
@@ -60,6 +67,7 @@ class WebSocketConfigTest {
     verify(registry)
         .addHandler(
             any(WebSocketHandler.class), eq("/popp/practitioner/api/v1/token-generation-ehc"));
+    verify(registration).addInterceptors(userInfoInterceptor);
   }
 
   @Test

@@ -21,9 +21,13 @@
 package de.gematik.refpopp.popp_server.repository;
 
 import de.gematik.refpopp.popp_server.model.PoppMessageRecord;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface PoppMessageRecordRepository extends JpaRepository<PoppMessageRecord, UUID> {}
+public interface PoppMessageRecordRepository extends JpaRepository<PoppMessageRecord, UUID> {
+
+  Optional<PoppMessageRecord> findByIdAndClientId(UUID id, String clientId);
+}

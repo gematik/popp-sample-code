@@ -26,12 +26,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import de.gematik.poppcommons.api.exceptions.ScenarioException;
 import de.gematik.refpopp.popp_server.scenario.common.provider.AbstractCardScenarios.StepDefinition;
 import de.gematik.refpopp.popp_server.scenario.common.provider.CommunicationMode;
 import de.gematik.refpopp.popp_server.scenario.common.provider.StepId;
+import de.gematik.refpopp.popp_server.scenario.contactbased.trustedchannel.ElcSessionContext;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionAccessor;
-import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer.SessionStorageKey;
-import java.util.Optional;
+import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -71,12 +72,14 @@ class ScenarioStepCommandResolverTest {
   }
 
   @Test
-  void resolvesElcStep2FromStoredCvc() {
-    final byte[] cvc = new byte[] {0x01, 0x02, 0x03};
+  void resolvesElcStep2FromRequestContext() {
+    final byte[] ephemeralPublicKey = new byte[65];
+    final var context = mock(ElcSessionContext.class);
     final var stepDefinition = new StepDefinition(StepId.MUTUAL_AUTHENTICATION_STEP_2);
-    when(sessionAccessorMock.retrieveSessionData("session-id", SessionStorageKey.CVC, byte[].class))
-        .thenReturn(Optional.of(cvc));
-    when(cardApduFactoryMock.generalAuthenticateElcStep2(cvc)).thenReturn("00860000457c...");
+    when(sessionAccessorMock.getElcSessionContext("session-id")).thenReturn(context);
+    when(context.serverEphemeralPublicKey()).thenReturn(ephemeralPublicKey);
+    when(cardApduFactoryMock.generalAuthenticateElcStep2(ephemeralPublicKey))
+        .thenReturn("00860000457c...");
 
     final var actual = sut.serializeCommandApdu("session-id", stepDefinition);
 
@@ -144,6 +147,8 @@ class ScenarioStepCommandResolverTest {
 
   @Test
   void resolvesDfEsignSelection() {
+    when(sessionAccessorMock.getCommunicationModeOrDefaultValue("session-id"))
+        .thenReturn(CommunicationMode.CONTACTLESS);
     final var stepDefinition = new StepDefinition(StepId.SELECT_DF_ESIGN);
     when(cardApduFactoryMock.selectDfEsign()).thenReturn("00a4040c0aa000000167455349474e");
 
@@ -154,6 +159,8 @@ class ScenarioStepCommandResolverTest {
 
   @Test
   void resolvesReadEfCChAutE256ForReadEfStep() {
+    when(sessionAccessorMock.getCommunicationModeOrDefaultValue("session-id"))
+        .thenReturn(CommunicationMode.CONTACTLESS);
     final var stepDefinition = new StepDefinition(StepId.READ_EF_C_CH_AUT_E256);
     when(cardApduFactoryMock.readEfCChAutE256()).thenReturn("00b08400000000");
 
@@ -164,12 +171,43 @@ class ScenarioStepCommandResolverTest {
 
   @Test
   void resolvesReadEfCChAutE256ForReadX509Step() {
+    when(sessionAccessorMock.getCommunicationModeOrDefaultValue("session-id"))
+        .thenReturn(CommunicationMode.CONTACTLESS);
     final var stepDefinition = new StepDefinition(StepId.READ_X509);
     when(cardApduFactoryMock.readEfCChAutE256()).thenReturn("00b08400000000");
 
     final var actual = sut.serializeCommandApdu("session-id", stepDefinition);
 
     assertThat(actual).isEqualTo("00b08400000000");
+  }
+
+  @Test
+  void protectsBothContactCommandsUsingTheirRequestContext() {
+    final var context = mock(ElcSessionContext.class);
+    when(sessionAccessorMock.getCommunicationModeOrDefaultValue("session-id"))
+        .thenReturn(CommunicationMode.CONTACT);
+    when(sessionAccessorMock.getElcSessionContext("session-id")).thenReturn(context);
+    when(cardApduFactoryMock.selectDfEsign()).thenReturn("select");
+    when(cardApduFactoryMock.readEfCChAutE256()).thenReturn("read");
+    when(context.protectCommand(StepId.SELECT_DF_ESIGN, "select")).thenReturn("protected-select");
+    when(context.protectCommand(StepId.READ_EF_C_CH_AUT_E256, "read")).thenReturn("protected-read");
+    assertThat(sut.serializeCommandApdu("session-id", new StepDefinition(StepId.SELECT_DF_ESIGN)))
+        .isEqualTo("protected-select");
+    assertThat(
+            sut.serializeCommandApdu(
+                "session-id", new StepDefinition(StepId.READ_EF_C_CH_AUT_E256)))
+        .isEqualTo("protected-read");
+  }
+
+  @Test
+  void neverFallsBackToPlaintextWhenContactKeysAreMissing() {
+    final var accessor = new SessionAccessor(new SessionContainer());
+    sut = new ScenarioStepCommandResolver(accessor, cardApduFactoryMock);
+    when(cardApduFactoryMock.selectDfEsign()).thenReturn("00a4040c0aa000000167455349474e");
+    assertThatThrownBy(
+            () ->
+                sut.serializeCommandApdu("session-id", new StepDefinition(StepId.SELECT_DF_ESIGN)))
+        .isInstanceOf(ScenarioException.class);
   }
 
   @Test
@@ -196,13 +234,14 @@ class ScenarioStepCommandResolverTest {
   }
 
   @Test
-  void throwsMeaningfulExceptionWhenCvcIsMissingForElcStep2() {
+  void rejectsElcStep2WithoutDerivedRequestKeys() {
     final var stepDefinition = new StepDefinition(StepId.MUTUAL_AUTHENTICATION_STEP_2);
-    when(sessionAccessorMock.retrieveSessionData("session-id", SessionStorageKey.CVC, byte[].class))
-        .thenReturn(Optional.empty());
+    sut =
+        new ScenarioStepCommandResolver(
+            new SessionAccessor(new SessionContainer()), cardApduFactoryMock);
 
     assertThatThrownBy(() -> sut.serializeCommandApdu("session-id", stepDefinition))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("No CVC found for ELC step 2");
+        .isInstanceOf(ScenarioException.class)
+        .hasMessageContaining("No ELC context found");
   }
 }

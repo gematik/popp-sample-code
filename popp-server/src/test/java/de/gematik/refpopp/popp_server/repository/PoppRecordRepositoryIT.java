@@ -44,6 +44,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 class PoppRecordRepositoryIT extends BaseIntegrationTest {
@@ -52,6 +53,7 @@ class PoppRecordRepositoryIT extends BaseIntegrationTest {
   @Autowired private PoppTokenGenerationRecordRepository poppRecordRepository;
   @Autowired private PoppTokenGenerationRecordService service;
   @Autowired private PendingTokenDeliveryLookupService lookupService;
+  @Autowired private JdbcTemplate jdbc;
 
   private final Set<UUID> createdIds = ConcurrentHashMap.newKeySet();
 
@@ -168,6 +170,18 @@ class PoppRecordRepositoryIT extends BaseIntegrationTest {
   }
 
   @Test
+  void createsClientIdColumnWithoutLengthLimit() {
+    final var column =
+        jdbc.queryForMap(
+            "SELECT data_type, character_maximum_length FROM information_schema.columns"
+                + " WHERE table_schema = current_schema() AND table_name = 'popp_message_records'"
+                + " AND column_name = 'client_id'");
+    assertThat(column)
+        .containsEntry("data_type", "text")
+        .containsEntry("character_maximum_length", null);
+  }
+
+  @Test
   void completionKeepsMessageAndDeletesOnlyPoppRecord() {
     final var result = createRecord("A123456781", "actor-completion", "workplace-id", "client-id");
     final var message = result.message();
@@ -198,6 +212,11 @@ class PoppRecordRepositoryIT extends BaseIntegrationTest {
     assertThat(first.created()).isTrue();
     assertThat(second.created()).isFalse();
     assertThat(second.message().getId()).isEqualTo(first.message().getId());
+    assertThat(second.message().getClientId()).isEqualTo("client-id");
+    assertThat(messageRepository.findById(first.message().getId()))
+        .get()
+        .extracting(PoppMessageRecord::getClientId)
+        .isEqualTo("client-id");
     assertThat(poppRecordRepository.findById(first.message().getId()))
         .get()
         .extracting(PoppTokenGenerationRecord::getWorkplaceId)

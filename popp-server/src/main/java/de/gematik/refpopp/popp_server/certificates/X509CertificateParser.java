@@ -24,34 +24,39 @@ import de.gematik.poppcommons.api.enums.BdeErrorCode;
 import de.gematik.poppcommons.api.exceptions.CertificateParserException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.security.Provider;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import org.springframework.core.io.ClassPathResource;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 
-/**
- * Parses X.509 certificates from classpath resources or binary certificate data.
- *
- * <p>Parsing failures are translated to {@link CertificateParserException} with the appropriate
- * certificate error code and, for byte-array input, the associated session identifier.
- */
+/** Parses X.509 certificates from resources or binary data using Bouncy Castle (brainpool). */
 @Component
 public class X509CertificateParser {
 
-  public X509Certificate parse(final ClassPathResource resource) {
-    try (final var rootInputStream = resource.getInputStream()) {
-      final var certificateFactory = CertificateFactory.getInstance("X.509");
-      return (X509Certificate) certificateFactory.generateCertificate(rootInputStream);
+  private static final Provider CRYPTO_PROVIDER = new BouncyCastleProvider();
+
+  public X509Certificate parse(final Resource resource) {
+    try (final var inputStream = resource.getInputStream()) {
+      final var certificateFactory = CertificateFactory.getInstance("X.509", CRYPTO_PROVIDER);
+      return (X509Certificate) certificateFactory.generateCertificate(inputStream);
     } catch (final CertificateException | IOException e) {
       throw new CertificateParserException(
           "Failed to parse X509 certificate", BdeErrorCode.INVALID_X509, e);
     }
   }
 
+  /**
+   * Parses a binary certificate without modifying the input; the caller keeps the original bytes
+   * for hashing.
+   *
+   * @throws CertificateParserException if the certificate cannot be parsed
+   */
   public X509Certificate parse(final byte[] certificate, final String sessionId) {
     try (final var inputStream = new ByteArrayInputStream(certificate)) {
-      final var certificateFactory = CertificateFactory.getInstance("X.509");
+      final var certificateFactory = CertificateFactory.getInstance("X.509", CRYPTO_PROVIDER);
       return (X509Certificate) certificateFactory.generateCertificate(inputStream);
     } catch (final CertificateException | IOException e) {
       throw new CertificateParserException(

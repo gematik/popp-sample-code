@@ -24,7 +24,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import de.gematik.refpopp.popp_server.configuration.MobileCheckInOpenApiConfiguration;
 import de.gematik.refpopp.popp_server.configuration.PoppOpenApiConfiguration;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataResolver;
 import de.gematik.refpopp.popp_server.tokengeneration.MobileCheckInRequestValidator;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordService;
 import java.util.Map;
@@ -40,6 +42,7 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
@@ -47,7 +50,11 @@ import tools.jackson.databind.ObjectMapper;
 
 @WebMvcTest(MobileCheckInController.class)
 @EnableConfigurationProperties(SpringDocConfigProperties.class)
-@Import({PoppOpenApiConfiguration.class, MobileCheckInRequestValidator.class})
+@Import({
+  PoppOpenApiConfiguration.class,
+  MobileCheckInOpenApiConfiguration.class,
+  MobileCheckInRequestValidator.class
+})
 @ImportAutoConfiguration({
   SpringDocConfiguration.class,
   SpringDocSpecPropertiesConfiguration.class,
@@ -86,10 +93,30 @@ class MobileCheckInOpenApiTest {
             .collect(
                 Collectors.toMap(
                     parameter -> parameter.path("name").asString(), Function.identity()));
-    assertThat(parameters).containsOnlyKeys("x-useragent", "x-kvnr", "x-iknr");
+    assertThat(parameters)
+        .containsOnlyKeys("x-useragent", "x-kvnr", "x-iknr", ZetaClientDataResolver.HEADER_NAME);
+    final var clientData = parameters.get(ZetaClientDataResolver.HEADER_NAME);
+    assertThat(clientData.path("required").asBoolean()).isTrue();
+    assertThat(clientData.path("in").asString()).isEqualTo("header");
+    assertThat(clientData.path("x-injected-by").asString()).isEqualTo("ZETA Guard");
+    assertThat(clientData.path("x-client-visible").asBoolean()).isFalse();
+    assertThat(clientData.path("description").asString())
+        .contains("Mobile clients must not set this header", "not authentication");
+    final var clientHeaders = new HttpHeaders();
+    clientHeaders.add(ZetaClientDataResolver.HEADER_NAME, clientData.path("example").asString());
+    assertThat(new ZetaClientDataResolver(new ObjectMapper()).resolve(clientHeaders).clientId())
+        .isEqualTo("client-instance-1");
     assertHeader(parameters, "x-useragent", "UserAgentSchema");
     assertHeader(parameters, "x-kvnr", "KVNRSchema");
     assertHeader(parameters, "x-iknr", "IKNrSchema");
+    assertThat(parameters.get("x-useragent").path("example").asString()).isEqualTo("CLIENT-1/2.1");
+    assertThat(parameters.get("x-kvnr").path("example").asString()).isEqualTo("A123456789");
+    assertThat(parameters.get("x-iknr").path("example").asString()).isEqualTo("123456789");
+    final var bodyExample =
+        operation.path("requestBody").path("content").path("application/json").path("example");
+    assertThat(bodyExample.path("telematikId").asString())
+        .isEqualTo("1-SMC-B-Testkarte--88311000016875");
+    assertThat(bodyExample.path("workplaceId").asString()).isEqualTo("Arbeitsplatz 1");
     for (final var name : new String[] {"x-kvnr", "x-iknr"}) {
       assertThat(parameters.get(name).path("x-injected-by").asString()).isEqualTo("ZETA Guard");
       assertThat(parameters.get(name).path("x-client-visible").asBoolean()).isFalse();

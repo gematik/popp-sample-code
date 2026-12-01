@@ -71,27 +71,31 @@ belastbare prozentuale Gesamterfüllung ableiten.
 
 ## Aussagekraft und Grenzen
 
-Die Auswertungen sind **Momentaufnahmen vom 30.10.2026**. Bewertet wurde die
-damalige lokale Arbeitskopie einschließlich vorhandener Änderungen, nicht
-ausschließlich der Git-Commit. Den genauen Stand und die PDF-Identifikation
-enthält jeweils `Summary`.
+Die ursprünglichen Auswertungen sind **Momentaufnahmen vom 30.10.2026**.
+Den jeweiligen Codestand, Aktualisierungsumfang und die PDF-Identifikation
+enthält `Summary`; nicht erneut geprüfte Bewertungen behalten ihren bisherigen Stand.
 
 Grundlage war ein statischer Abgleich von Spezifikation, Quellcode,
-Datenbankschema, Konfiguration und ausgewähltem Testcode. Referenzierte Tests
-wurden gelesen, **für diesen Abgleich aber nicht ausgeführt**.
-Die Tabellen bestätigen somit keine erfolgreichen Echtkarten-, Integrations-,
-Last-, Sicherheits- oder Zulassungstests und keinen Livebetrieb.
+Datenbankschema, Konfiguration und ausgewähltem Testcode. Bei der ursprünglichen
+Analyse wurden Tests nur gelesen. Für die Fortschreibung der Online-Check-in-Tabelle
+wurden ausgewählte Tests zusätzlich ausgeführt; welche und mit welcher Aussagegrenze,
+steht in `Summary` und `Evidence`.
+Auch erfolgreiche lokale Tests bestätigen keine vollständige
+Echtkarten-/ZETA-/GesundheitsID-Integration, Last-, Sicherheits- oder
+Zulassungstests und keinen Livebetrieb.
 
 Weitere normative Dokumente und externe Schnittstellenspezifikationen wurden
-nicht vollständig eigenständig mitgeprüft. Ebenso bedeutet ein fehlender
-Nachweis im Repository nicht, dass eine externe organisatorische Pflicht
+nicht vollständig eigenständig mitgeprüft. Der gezielte API-Abgleich der
+Online-Check-in-Tabelle nennt die geprüfte Fassung und Abweichungen ausdrücklich.
+Ebenso bedeutet ein fehlender Nachweis im Repository nicht, dass eine externe organisatorische Pflicht
 tatsächlich unerfüllt ist. Die jeweilige Aussagegrenze steht in der Bewertung.
 
 ## Belege nachvollziehen und Bewertungen pflegen
 
-`E...`-Belege verweisen auf Code oder Konfiguration; `T...`-Belege auf vorhandenen,
-nicht ausgeführten Testcode. Die relativen Pfade in `Evidence` sind vom
-Repository-Stamm aus zu lesen. Eingebettete lokale Dateilinks können auf anderen
+`E...`-Belege verweisen auf Code, Konfiguration oder ausdrücklich gekennzeichnete
+externe Schnittstellenquellen; `T...`-Belege auf Testcode. Ein Ausführungsnachweis
+gilt nur, wenn er ausdrücklich mit Datum angegeben ist. Die relativen Pfade in
+`Evidence` sind vom Repository-Stamm aus zu lesen. Eingebettete lokale Dateilinks können auf anderen
 Arbeitsplätzen ins Leere zeigen; dann den relativen Pfad und Zeilenbereich nutzen.
 Nach Codeänderungen können Zeilenangaben und Dateihashes veraltet sein.
 

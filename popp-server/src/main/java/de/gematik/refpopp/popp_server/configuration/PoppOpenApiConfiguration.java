@@ -23,12 +23,16 @@ package de.gematik.refpopp.popp_server.configuration;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.media.StringSchema;
 import java.util.List;
+import java.util.Map;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class PoppOpenApiConfiguration {
+
+  static final String EXAMPLE_TELEMATIK_ID = "1-SMC-B-Testkarte--88311000016875";
+  static final String EXAMPLE_WORKPLACE_ID = "Arbeitsplatz 1";
 
   @Bean
   public OpenApiCustomizer poppSchemas() {
@@ -47,12 +51,15 @@ public class PoppOpenApiConfiguration {
                   .pattern("^[a-zA-Z0-9\\-]{1,20}\\/[a-zA-Z0-9\\-\\.]{1,15}$"))
           .addSchemas(
               "TelematikIdSchema",
-              new StringSchema().description("Telematik-ID of a healthcare institution"))
+              new StringSchema()
+                  .description("Telematik-ID of a healthcare institution")
+                  .example(EXAMPLE_TELEMATIK_ID))
           .addSchemas(
               "WorkplaceIdSchema",
               new StringSchema()
                   .description("Schema of the WorkplaceID of a ehealth institution")
-                  .pattern("^[^\\/:*?\"<>|]{1,64}$"))
+                  .pattern("^[^\\/:*?\"<>|]{1,64}$")
+                  .example(EXAMPLE_WORKPLACE_ID))
           .addSchemas(
               "PoppStatusRecordIdSchema",
               new StringSchema()
@@ -80,6 +87,14 @@ public class PoppOpenApiConfiguration {
       if (checkInPath != null && checkInPath.getPost() != null) {
         final var checkIn = checkInPath.getPost();
         checkIn.setSecurity(List.of());
+        checkIn
+            .getRequestBody()
+            .getContent()
+            .get("application/json")
+            .setExample(
+                Map.of(
+                    "telematikId", EXAMPLE_TELEMATIK_ID,
+                    "workplaceId", EXAMPLE_WORKPLACE_ID));
         for (final var parameter : checkIn.getParameters()) {
           if ("x-kvnr".equals(parameter.getName()) || "x-iknr".equals(parameter.getName())) {
             parameter.addExtension("x-injected-by", "ZETA Guard");
