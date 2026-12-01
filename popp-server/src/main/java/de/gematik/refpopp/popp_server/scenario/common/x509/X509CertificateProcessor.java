@@ -20,31 +20,36 @@
 
 package de.gematik.refpopp.popp_server.scenario.common.x509;
 
+import de.gematik.refpopp.popp_server.certificates.EhcCertificateValidator;
 import de.gematik.refpopp.popp_server.certificates.X509CertificateParser;
 import org.springframework.stereotype.Component;
 
-/** Parses X.509 certificate data and extracts the fields required for scenario processing. */
+/** Parses and validates CH.AUT certificates before extracting scenario-relevant fields. */
 @Component
 public class X509CertificateProcessor {
 
   private final X509CertificateParser x509CertificateParser;
+  private final EhcCertificateValidator ehcCertificateValidator;
   private final X509DataExtractor x509DataExtractor;
 
   /**
-   * Creates a processor using the supplied certificate parser and data extractor.
+   * Creates a processor using the supplied certificate parser, validator, and data extractor.
    *
    * @param x509CertificateParser the parser for encoded X.509 certificates
+   * @param ehcCertificateValidator validates CH.AUT trust, validity, and profile
    * @param x509DataExtractor the extractor for parsed certificate data
    */
   public X509CertificateProcessor(
       final X509CertificateParser x509CertificateParser,
+      final EhcCertificateValidator ehcCertificateValidator,
       final X509DataExtractor x509DataExtractor) {
     this.x509CertificateParser = x509CertificateParser;
+    this.ehcCertificateValidator = ehcCertificateValidator;
     this.x509DataExtractor = x509DataExtractor;
   }
 
   /**
-   * Parses encoded certificate data and extracts its scenario-relevant fields.
+   * Parses and validates encoded certificate data before extracting its scenario-relevant fields.
    *
    * @param sessionId the identifier of the current session
    * @param certificateData the encoded X.509 certificate
@@ -52,6 +57,7 @@ public class X509CertificateProcessor {
    */
   public X509Data extractCertificateData(final String sessionId, final byte[] certificateData) {
     final var certificate = x509CertificateParser.parse(certificateData, sessionId);
+    ehcCertificateValidator.validate(certificate, sessionId);
     return x509DataExtractor.extractFromCertificate(certificate, sessionId);
   }
 }

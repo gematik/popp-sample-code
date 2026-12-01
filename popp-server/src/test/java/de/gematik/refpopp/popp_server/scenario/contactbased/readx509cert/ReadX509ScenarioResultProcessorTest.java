@@ -24,8 +24,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import de.gematik.poppcommons.api.exceptions.ScenarioException;
@@ -39,6 +41,8 @@ import de.gematik.refpopp.popp_server.scenario.common.result.ScenarioResultFinde
 import de.gematik.refpopp.popp_server.scenario.common.token.PoppTokenCreator;
 import de.gematik.refpopp.popp_server.scenario.common.x509.X509CertificateProcessor;
 import de.gematik.refpopp.popp_server.scenario.common.x509.X509Data;
+import de.gematik.refpopp.popp_server.scenario.contactbased.trustedchannel.ElcSessionContext;
+import de.gematik.refpopp.popp_server.scenario.contactbased.trustedchannel.SecureMessagingTestSupport;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionAccessor;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +57,7 @@ class ReadX509ScenarioResultProcessorTest {
   private PoppTokenCreator tokenCreatorMock;
   private SessionAccessor sessionAccessorMock;
   private EgkHashValidationService egkHashValidationServiceMock;
+  private ElcSessionContext elcContextMock;
 
   @BeforeEach
   void setUp() {
@@ -60,6 +65,10 @@ class ReadX509ScenarioResultProcessorTest {
     x509CertificateProcessorMock = mock(X509CertificateProcessor.class);
     tokenCreatorMock = mock(PoppTokenCreator.class);
     sessionAccessorMock = mock(SessionAccessor.class);
+    elcContextMock = mock(ElcSessionContext.class);
+    when(sessionAccessorMock.getElcSessionContext(anyString())).thenReturn(elcContextMock);
+    when(elcContextMock.authenticateReadX509(any(ScenarioResult.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
     egkHashValidationServiceMock = mock(EgkHashValidationService.class);
     sut =
         new ReadX509ScenarioResultProcessor(
@@ -101,6 +110,42 @@ class ReadX509ScenarioResultProcessorTest {
             resultStep.data(), resultStep2.data(), CommunicationMode.CONTACT, sessionId);
     verify(tokenCreatorMock).createPoppToken(x509DataMock, sessionId);
     verify(sessionAccessorMock).storeJwtToken(sessionId, jwtToken);
+    final var order =
+        inOrder(
+            elcContextMock,
+            x509CertificateProcessorMock,
+            egkHashValidationServiceMock,
+            tokenCreatorMock);
+    order.verify(elcContextMock).authenticateReadX509(scenarioResult);
+    order
+        .verify(x509CertificateProcessorMock)
+        .extractCertificateData(sessionId, resultStep2.data());
+    order
+        .verify(egkHashValidationServiceMock)
+        .validateAndProcess(
+            resultStep.data(), resultStep2.data(), CommunicationMode.CONTACT, sessionId);
+    order.verify(tokenCreatorMock).createPoppToken(x509DataMock, sessionId);
+  }
+
+  @Test
+  void
+      copiedCertificateWithoutResponseMacNeverReachesCertificateParsingHashDatabaseOrTokenCreation() {
+    try (final var context = SecureMessagingTestSupport.context("sessionId")) {
+      SecureMessagingTestSupport.prepare(context);
+      when(sessionAccessorMock.getElcSessionContext("sessionId")).thenReturn(context);
+      final var result =
+          new ScenarioResult(
+              "read-x509",
+              List.of(
+                  new ScenarioResultStep(StepId.MUTUAL_AUTHENTICATION_STEP_2, "9000", new byte[0]),
+                  new ScenarioResultStep(StepId.SELECT_DF_ESIGN, "9000", new byte[0]),
+                  new ScenarioResultStep(
+                      StepId.READ_EF_C_CH_AUT_E256, "9000", new byte[] {0x30, 0})));
+      assertThatThrownBy(() -> sut.process("sessionId", result))
+          .isInstanceOf(ScenarioException.class);
+      verifyNoInteractions(
+          x509CertificateProcessorMock, egkHashValidationServiceMock, tokenCreatorMock);
+    }
   }
 
   @ParameterizedTest(name = "{index} => checkResult={0}")

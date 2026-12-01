@@ -34,6 +34,7 @@ import de.gematik.refpopp.popp_server.repository.PoppMessageRecordRepository;
 import de.gematik.refpopp.popp_server.repository.PoppTokenGenerationRecordRepository;
 import de.gematik.refpopp.popp_server.scenario.BaseIntegrationTest;
 import de.gematik.refpopp.popp_server.scenario.common.token.PoppTokenCreator;
+import de.gematik.refpopp.popp_server.scenario.common.token.UserInfo;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -68,17 +69,17 @@ class TokenDeliveryServiceIT extends BaseIntegrationTest {
   void distinguishesUnknownRecordsFromKnownRecordsWithoutPendingTokens() {
     final var actor = UUID.randomUUID().toString();
     final var unknownWorkplaces = List.of("unknown-workplace");
-    assertThatThrownBy(() -> service.deliver(actor, null, 1))
+    assertThatThrownBy(() -> service.deliver(userInfo(actor), actor, null, 1))
         .isInstanceOf(TokenDeliveryNotFoundException.class);
 
     final var id = persist(actor, "workplace-a");
-    assertThatThrownBy(() -> service.deliver(actor, unknownWorkplaces, 1))
+    assertThatThrownBy(() -> service.deliver(userInfo(actor), actor, unknownWorkplaces, 1))
         .isInstanceOf(TokenDeliveryNotFoundException.class);
     final var message = messageRepository.findById(id).orElseThrow();
     message.setStatus(PoppTokenGenerationStatus.SUCCESS);
     messageRepository.saveAndFlush(message);
 
-    final var response = service.deliver(actor, List.of(), 1);
+    final var response = service.deliver(userInfo(actor), actor, List.of(), 1);
     assertThat(response.poppTokens()).isEmpty();
     assertThat(response.hasMore()).isFalse();
   }
@@ -94,14 +95,14 @@ class TokenDeliveryServiceIT extends BaseIntegrationTest {
             invocation ->
                 "jwt-" + invocation.<PoppTokenGenerationRecord>getArgument(0).getMessageId());
 
-    final var firstBatch = service.deliver(actor, List.of("workplace-a"), 1);
+    final var firstBatch = service.deliver(userInfo(actor), actor, List.of("workplace-a"), 1);
     assertThat(firstBatch.poppTokens()).hasSize(1);
     assertThat(firstBatch.poppTokens().getFirst().token())
         .isEqualTo("jwt-" + firstBatch.poppTokens().getFirst().poppStatusRecordId());
     assertThat(firstBatch.poppTokens().getFirst().workplaceId()).isEqualTo("workplace-a");
     assertThat(firstBatch.hasMore()).isTrue();
 
-    final var secondBatch = service.deliver(actor, List.of("workplace-a"), 10);
+    final var secondBatch = service.deliver(userInfo(actor), actor, List.of("workplace-a"), 10);
     assertThat(secondBatch.poppTokens()).hasSize(1);
     assertThat(secondBatch.hasMore()).isFalse();
     assertThat(
@@ -109,8 +110,9 @@ class TokenDeliveryServiceIT extends BaseIntegrationTest {
                 firstBatch.poppTokens().getFirst().poppStatusRecordId(),
                 secondBatch.poppTokens().getFirst().poppStatusRecordId()))
         .containsExactlyInAnyOrder(first, second);
-    assertThat(service.deliver(actor, List.of("workplace-a"), 10).poppTokens()).isEmpty();
-    assertThat(service.deliver(actor, List.of(), 10).poppTokens()).hasSize(1);
+    assertThat(service.deliver(userInfo(actor), actor, List.of("workplace-a"), 10).poppTokens())
+        .isEmpty();
+    assertThat(service.deliver(userInfo(actor), actor, List.of(), 10).poppTokens()).hasSize(1);
     assertThat(messageRepository.findById(first))
         .get()
         .satisfies(
@@ -135,7 +137,7 @@ class TokenDeliveryServiceIT extends BaseIntegrationTest {
               return "jwt";
             });
 
-    assertThatThrownBy(() -> service.deliver(actor, null, 2))
+    assertThatThrownBy(() -> service.deliver(userInfo(actor), actor, null, 2))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("signing failed");
     for (final var id : List.of(first, second)) {
@@ -163,7 +165,7 @@ class TokenDeliveryServiceIT extends BaseIntegrationTest {
         .when(recordService)
         .markTokenDelivered(any(UUID.class));
 
-    assertThatThrownBy(() -> service.deliver(actor, null, 2))
+    assertThatThrownBy(() -> service.deliver(userInfo(actor), actor, null, 2))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("delivery failed");
     for (final var id : List.of(first, second)) {
@@ -194,10 +196,10 @@ class TokenDeliveryServiceIT extends BaseIntegrationTest {
             });
 
     try (final var executor = Executors.newFixedThreadPool(2)) {
-      final var first = executor.submit(() -> service.deliver(actor, null, 1));
+      final var first = executor.submit(() -> service.deliver(userInfo(actor), actor, null, 1));
       try {
         assertThat(signingStarted.await(15, TimeUnit.SECONDS)).isTrue();
-        final var second = executor.submit(() -> service.deliver(actor, null, 1));
+        final var second = executor.submit(() -> service.deliver(userInfo(actor), actor, null, 1));
         final var skipped = second.get(15, TimeUnit.SECONDS);
         assertThat(skipped.poppTokens()).isEmpty();
         assertThat(skipped.hasMore()).isTrue();
@@ -209,6 +211,10 @@ class TokenDeliveryServiceIT extends BaseIntegrationTest {
           .extracting(TokenDeliveryItem::poppStatusRecordId)
           .isEqualTo(id);
     }
+  }
+
+  private UserInfo userInfo(String actor) {
+    return new UserInfo(actor, "1.2.276.0.76.4.50", null, null);
   }
 
   private UUID persist(String actor, String workplace) {

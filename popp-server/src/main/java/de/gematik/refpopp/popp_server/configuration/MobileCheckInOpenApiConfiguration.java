@@ -21,16 +21,21 @@
 package de.gematik.refpopp.popp_server.configuration;
 
 import de.gematik.refpopp.popp_server.model.PoppTokenGenerationStatus;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataResolver;
 import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.Parameter;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Registers OpenAPI schemas referenced by the mobile check-in response DTOs.
+ * Registers mobile check-in response schemas and the internal Guard client-data header.
  *
  * <p>Defines {@code StateSchema} with the status values and {@code ErrorType} with the error
  * response fields from the API contract so that the generated OpenAPI document and Swagger UI can
@@ -61,7 +66,41 @@ public class MobileCheckInOpenApiConfiguration {
               PoppTokenGenerationStatus.CANCELED.getValue()));
       openApi.getComponents().addSchemas("StateSchema", stateSchema);
       openApi.getComponents().addSchemas("ErrorType", errorTypeSchema());
+      if (openApi.getPaths() != null) {
+        final var checkIn = openApi.getPaths().get("/popp/patient/api/v1/mobile/checkin");
+        if (checkIn != null && checkIn.getPost() != null) {
+          addClientDataHeader(checkIn.getPost());
+        }
+        final var status =
+            openApi.getPaths().get("/popp/patient/api/v1/mobile/checkin/poppStatusRecordId");
+        if (status != null && status.getGet() != null) {
+          addClientDataHeader(status.getGet());
+        }
+      }
     };
+  }
+
+  private void addClientDataHeader(final Operation operation) {
+    final var parameter =
+        new Parameter()
+            .name(ZetaClientDataResolver.HEADER_NAME)
+            .in("header")
+            .required(true)
+            .description(
+                "Base64URL-encoded UTF-8 client data injected by the trusted ZETA Guard."
+                    + " Mobile clients must not set this header. The synthetic example is only"
+                    + " for isolated local backend tests, not authentication.")
+            .schema(new StringSchema())
+            .example(
+                Base64.getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString(
+                        ("{\"client_id\":\"client-instance-1\",\"product_id\":\"popp-module\","
+                                + "\"product_version\":\"2.1\"}")
+                            .getBytes(StandardCharsets.UTF_8)));
+    parameter.addExtension("x-injected-by", "ZETA Guard");
+    parameter.addExtension("x-client-visible", false);
+    operation.addParametersItem(parameter);
   }
 
   private Schema<Object> errorTypeSchema() {

@@ -23,6 +23,7 @@ package de.gematik.refpopp.popp_server.hashdb;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -41,14 +42,14 @@ import java.util.Date;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 class EgkHashDbServiceIT extends BaseIntegrationTest {
 
   @Autowired private EgkHashValidationService egkHashValidationService;
   @Autowired private CertHashRepository certHashRepository;
 
-  @MockitoBean private X509CertificateParser x509CertificateParserMock;
+  @MockitoSpyBean private X509CertificateParser x509CertificateParser;
 
   @BeforeEach
   void setUp() {
@@ -61,7 +62,7 @@ class EgkHashDbServiceIT extends BaseIntegrationTest {
     final byte[] cvc = "test-cvc".getBytes();
     final byte[] aut = "test-aut".getBytes();
     final var x509CertificateMock = mock(X509Certificate.class);
-    when(x509CertificateParserMock.parse(any(), anyString())).thenReturn(x509CertificateMock);
+    doReturn(x509CertificateMock).when(x509CertificateParser).parse(any(byte[].class), anyString());
     when(x509CertificateMock.getNotAfter())
         .thenReturn(new Date(System.currentTimeMillis() + 1000000L));
 
@@ -103,7 +104,7 @@ class EgkHashDbServiceIT extends BaseIntegrationTest {
     final byte[] cvc = "test-cvc".getBytes();
     final byte[] aut = "test-aut".getBytes();
     final var x509CertificateMock = mock(X509Certificate.class);
-    when(x509CertificateParserMock.parse(any(), anyString())).thenReturn(x509CertificateMock);
+    doReturn(x509CertificateMock).when(x509CertificateParser).parse(any(byte[].class), anyString());
     final var date = System.currentTimeMillis() + 1000000L;
     when(x509CertificateMock.getNotAfter()).thenReturn(new Date(date));
     final var md = MessageDigest.getInstance("SHA-256");

@@ -20,6 +20,7 @@
 
 package de.gematik.refpopp.popp_server.controller;
 
+import static de.gematik.refpopp.popp_server.security.ZetaClientDataTestData.clientDataHeader;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -28,7 +29,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import de.gematik.refpopp.popp_server.configuration.ZetaClientDataConfiguration;
 import de.gematik.refpopp.popp_server.model.PoppMessageRecord;
+import de.gematik.refpopp.popp_server.security.ZetaClientData;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataInterceptor;
+import de.gematik.refpopp.popp_server.security.ZetaClientDataResolver;
 import de.gematik.refpopp.popp_server.tokengeneration.MobileCheckInRequestValidator;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppRecordCreationResult;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordService;
@@ -44,7 +49,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @WebMvcTest(MobileCheckInController.class)
-@Import(MobileCheckInRequestValidator.class)
+@Import({MobileCheckInRequestValidator.class, ZetaClientDataConfiguration.class})
 class MobileCheckInControllerTest {
 
   private static final String ENDPOINT = "/popp/patient/api/v1/mobile/checkin";
@@ -58,7 +63,7 @@ class MobileCheckInControllerTest {
   @Test
   void createsPendingRecordAndReturns201() throws Exception {
     final var message = message();
-    when(recordService.create("L123456789", "123456789", ACTOR, "Arbeitsplatz 1", "CLIENT-1"))
+    when(recordService.create("L123456789", "123456789", ACTOR, "Arbeitsplatz 1", "guard-client"))
         .thenReturn(new PoppRecordCreationResult(message, true));
 
     mockMvc
@@ -66,15 +71,21 @@ class MobileCheckInControllerTest {
         .andExpect(status().isCreated())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
         .andExpect(jsonPath("$.state").value("pending"))
-        .andExpect(jsonPath("$.poppStatusRecordId").value(message.getId().toString()));
+        .andExpect(jsonPath("$.poppStatusRecordId").value(message.getId().toString()))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.request()
+                .attribute(
+                    ZetaClientDataInterceptor.CLIENT_DATA_ATTRIBUTE,
+                    new ZetaClientData("guard-client", "popp-module", "2.1", null)));
 
-    verify(recordService).create("L123456789", "123456789", ACTOR, "Arbeitsplatz 1", "CLIENT-1");
+    verify(recordService)
+        .create("L123456789", "123456789", ACTOR, "Arbeitsplatz 1", "guard-client");
   }
 
   @Test
   void reusesPendingRecordAndReturns200() throws Exception {
     final var message = message();
-    when(recordService.create("L123456789", "123456789", ACTOR, null, "CLIENT-1"))
+    when(recordService.create("L123456789", "123456789", ACTOR, null, "guard-client"))
         .thenReturn(new PoppRecordCreationResult(message, false));
 
     mockMvc
@@ -83,7 +94,7 @@ class MobileCheckInControllerTest {
         .andExpect(jsonPath("$.state").value("pending"))
         .andExpect(jsonPath("$.poppStatusRecordId").value(message.getId().toString()));
 
-    verify(recordService).create("L123456789", "123456789", ACTOR, null, "CLIENT-1");
+    verify(recordService).create("L123456789", "123456789", ACTOR, null, "guard-client");
   }
 
   @Test
@@ -132,7 +143,11 @@ class MobileCheckInControllerTest {
   @Test
   void rejectsMissingHeadersAndMalformedBody() throws Exception {
     for (final var missingHeader : new String[] {"x-useragent", "x-kvnr", "x-iknr"}) {
-      final var request = post(ENDPOINT).contentType(MediaType.APPLICATION_JSON).content(BODY);
+      final var request =
+          post(ENDPOINT)
+              .header(ZetaClientDataResolver.HEADER_NAME, clientDataHeader("guard-client"))
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(BODY);
       if (!"x-useragent".equals(missingHeader)) {
         request.header("x-useragent", "CLIENT-1/2.1");
       }
@@ -160,7 +175,7 @@ class MobileCheckInControllerTest {
 
   @Test
   void mapsPersistenceFailureWithoutExposingDetails() throws Exception {
-    when(recordService.create("L123456789", "123456789", ACTOR, "Arbeitsplatz 1", "CLIENT-1"))
+    when(recordService.create("L123456789", "123456789", ACTOR, "Arbeitsplatz 1", "guard-client"))
         .thenThrow(new IllegalStateException("database connection failed"));
 
     mockMvc
@@ -179,11 +194,12 @@ class MobileCheckInControllerTest {
     return post(ENDPOINT)
         .contentType(MediaType.APPLICATION_JSON)
         .header("x-useragent", userAgent)
+        .header(ZetaClientDataResolver.HEADER_NAME, clientDataHeader("guard-client"))
         .header("x-kvnr", kvnr)
         .header("x-iknr", iknr);
   }
 
   private PoppMessageRecord message() {
-    return new PoppMessageRecord(UUID.randomUUID(), "CLIENT-1", Instant.now());
+    return new PoppMessageRecord(UUID.randomUUID(), "guard-client", Instant.now());
   }
 }

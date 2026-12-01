@@ -30,9 +30,9 @@ import java.security.interfaces.ECPublicKey;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import org.jose4j.json.JsonUtil;
 import org.jose4j.jws.AlgorithmIdentifiers;
 import org.jose4j.jws.JsonWebSignature;
+import org.jose4j.jwt.JwtClaims;
 import org.jose4j.lang.JoseException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,12 +42,17 @@ import org.springframework.stereotype.Service;
  * Creates a signed JSON Web Key Set containing the PoPP token signing key.
  *
  * <p>The service creates a public EC JWK with its certificate chain, then signs the JWKS payload as
- * an ES256 {@code jwk-set+jwt} using the configured federation entity signing key.
+ * an ES256 {@code jwk-set+jwt} using the configured federation entity signing key. The payload
+ * contains the {@code keys} claim plus {@code iss}, {@code sub}, {@code iat} and {@code exp} (24 h
+ * validity).
  */
 @Service
 public class SignedJwksService {
 
   private static final Base64.Encoder BASE64_URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
+
+  // A_26533: the signature must be renewed at least every 24 hours
+  private static final float SIGNATURE_VALIDITY_MINUTES = 1440;
 
   private final JwkKidGenerator jwkKidGenerator;
   private final FederationProperties federationProperties;
@@ -82,10 +87,13 @@ public class SignedJwksService {
       var poppTokenPublicKey = (ECPublicKey) poppTokenCertificate.getPublicKey();
       var poppTokenKid = jwkKidGenerator.generate(poppTokenPublicKey);
 
-      Map<String, Object> jwksPayload =
-          Map.of(
-              "keys",
-              List.of(toPublicEcJwk(poppTokenPublicKey, poppTokenKid, poppTokenCertificate)));
+      var claims = new JwtClaims();
+      claims.setIssuer(federationProperties.getIssuer());
+      claims.setSubject(federationProperties.getSubject());
+      claims.setIssuedAtToNow();
+      claims.setExpirationTimeMinutesInTheFuture(SIGNATURE_VALIDITY_MINUTES);
+      claims.setClaim(
+          "keys", List.of(toPublicEcJwk(poppTokenPublicKey, poppTokenKid, poppTokenCertificate)));
 
       var entitySigningPrivateKey =
           (PrivateKey)
@@ -94,7 +102,7 @@ public class SignedJwksService {
                   federationKeyStorePassword.toCharArray());
 
       var jws = new JsonWebSignature();
-      jws.setPayload(JsonUtil.toJson(jwksPayload));
+      jws.setPayload(claims.toJson());
       jws.setKey(entitySigningPrivateKey);
       jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.ECDSA_USING_P256_CURVE_AND_SHA256);
       jws.setHeader("typ", "jwk-set+jwt");

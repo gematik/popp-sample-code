@@ -51,7 +51,7 @@ public class ReadX509ScenarioResultProcessor implements ScenarioResultProcessor 
    * Creates a processor using the services required to validate certificates and create a token.
    *
    * @param scenarioResultFinder finds relevant scenario result steps
-   * @param x509CertificateProcessor parses and extracts X.509 certificate data
+   * @param x509CertificateProcessor parses, validates, and extracts CH.AUT certificate data
    * @param poppTokenCreator creates the PoPP token
    * @param sessionAccessor provides and stores session data
    * @param egkHashValidationService validates the CVC and AUT certificate pair
@@ -74,17 +74,20 @@ public class ReadX509ScenarioResultProcessor implements ScenarioResultProcessor 
    *
    * @param sessionId the identifier of the current session
    * @param scenarioResult the result of the READ X.509 scenario
-   * @throws ScenarioException if the CVC and AUT certificates do not form a valid pair
+   * @throws ScenarioException if CH.AUT validation or the certificate-pair check fails
    */
   @Override
   public void process(final String sessionId, final ScenarioResult scenarioResult) {
+    final var authenticatedResult =
+        sessionAccessor.getElcSessionContext(sessionId).authenticateReadX509(scenarioResult);
     final var aut =
         scenarioResultFinder
-            .find(sessionId, scenarioResult.scenarioResultSteps(), StepId.READ_EF_C_CH_AUT_E256)
+            .find(
+                sessionId, authenticatedResult.scenarioResultSteps(), StepId.READ_EF_C_CH_AUT_E256)
             .data();
+    final var x509Data = x509CertificateProcessor.extractCertificateData(sessionId, aut);
     final byte[] cvc = sessionAccessor.getCvc(sessionId);
     checkCertificatePair(sessionId, cvc, aut);
-    final var x509Data = x509CertificateProcessor.extractCertificateData(sessionId, aut);
     final var poppToken = poppTokenCreator.createPoppToken(x509Data, sessionId);
     sessionAccessor.storeJwtToken(sessionId, poppToken);
     log.info("| {} Generated PoPP-Token for the client: {}", sessionId, poppToken);

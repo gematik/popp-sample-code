@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import de.gematik.poppcommons.api.enums.BdeErrorCode;
 import de.gematik.poppcommons.api.enums.CardConnectionType;
 import de.gematik.poppcommons.api.enums.ProofMethod;
 import de.gematik.poppcommons.api.exceptions.ScenarioException;
@@ -42,8 +43,11 @@ import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class PoppTokenClaimsTest {
@@ -56,7 +60,7 @@ class PoppTokenClaimsTest {
   String issuer = "https://popp.example.com";
 
   Long patientProofTime = 11223344L;
-  String actorId = "telematik-id";
+  String actorId = "actor-from-guard";
   String actorProfessionOid = "1.2.276.0.76.4.50";
   String authorizationDetails = "details";
   X509Data.Subject subject;
@@ -82,7 +86,6 @@ class PoppTokenClaimsTest {
 
     ReflectionTestUtils.setField(sut, "version", version);
     ReflectionTestUtils.setField(sut, "issuer", issuer);
-    ReflectionTestUtils.setField(sut, "actorId", actorId);
     ReflectionTestUtils.setField(sut, "actorProfessionOid", actorProfessionOid);
     ReflectionTestUtils.setField(sut, "authorizationDetails", authorizationDetails);
 
@@ -98,7 +101,7 @@ class PoppTokenClaimsTest {
 
     when(sessionContainer.retrieveSessionData(
             sessionId, SessionContainer.SessionStorageKey.ZETA_USER_INFO, UserInfo.class))
-        .thenReturn(Optional.empty());
+        .thenReturn(Optional.of(new UserInfo(actorId, actorProfessionOid, null, null)));
 
     when(x509Data.getSubject()).thenReturn(subject);
   }
@@ -226,18 +229,46 @@ class PoppTokenClaimsTest {
   }
 
   @Test
-  void createPoppClaimsUsesConfiguredDefaultsWhenSessionUserInfoIsMissing() {
+  void createPoppClaimsRejectsMissingSessionUserInfo() {
     // given
     when(sessionContainer.retrieveSessionData(
             sessionId, SessionContainer.SessionStorageKey.ZETA_USER_INFO, UserInfo.class))
         .thenReturn(Optional.empty());
 
-    // when
-    final Map<String, Object> claims = sut.createPoppClaims(x509Data, sessionId);
+    assertThatExceptionOfType(ScenarioException.class)
+        .isThrownBy(() -> sut.createPoppClaims(x509Data, sessionId))
+        .withMessage("Validated ZETA user info missing from token request")
+        .satisfies(
+            ex -> {
+              assertThat(ex.getSessionId()).isEqualTo(sessionId);
+              assertThat(ex.getErrorCode()).isEqualTo(BdeErrorCode.MISSING_HEADER_USERINFO);
+            });
+  }
 
-    // then
-    assertThat(claims)
-        .containsEntry(ACTOR_ID.getKeyValue(), actorId)
-        .containsEntry(ACTOR_PROFESSION_OID.getKeyValue(), actorProfessionOid);
+  @ParameterizedTest
+  @MethodSource("invalidUserInfos")
+  void createPoppClaimsRejectsInvalidSessionUserInfo(final UserInfo userInfo) {
+    when(sessionContainer.retrieveSessionData(
+            sessionId, SessionContainer.SessionStorageKey.ZETA_USER_INFO, UserInfo.class))
+        .thenReturn(Optional.of(userInfo));
+
+    assertThatExceptionOfType(ScenarioException.class)
+        .isThrownBy(() -> sut.createPoppClaims(x509Data, sessionId))
+        .withMessage("Invalid ZETA user info in token request")
+        .satisfies(
+            ex -> {
+              assertThat(ex.getSessionId()).isEqualTo(sessionId);
+              assertThat(ex.getErrorCode()).isEqualTo(BdeErrorCode.ERROR_HEADER_USERINFO);
+            });
+  }
+
+  private static Stream<UserInfo> invalidUserInfos() {
+    return Stream.of(
+        new UserInfo(null, "1.2.3", null, null),
+        new UserInfo("", "1.2.3", null, null),
+        new UserInfo(" \t", "1.2.3", null, null),
+        new UserInfo("actor", null, null, null),
+        new UserInfo("actor", "", null, null),
+        new UserInfo("actor", " \t", null, null));
   }
 }

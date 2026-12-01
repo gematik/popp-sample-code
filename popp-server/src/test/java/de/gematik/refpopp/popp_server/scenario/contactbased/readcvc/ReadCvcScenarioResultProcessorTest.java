@@ -37,6 +37,7 @@ import de.gematik.refpopp.popp_server.scenario.common.provider.ScenarioId;
 import de.gematik.refpopp.popp_server.scenario.common.provider.StepId;
 import de.gematik.refpopp.popp_server.scenario.common.result.ScenarioResult;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionAccessor;
+import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer.SessionStorageKey;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,6 +68,7 @@ class ReadCvcScenarioResultProcessorTest {
             StepId.READ_END_ENTITY_CV_CERTIFICATE, "9000", "abcdef".getBytes());
     final var scenarioResult = new ScenarioResult("scenario", List.of(scenarioResultStep));
     final var endEntityCvc = createCvc();
+    final var cardPublicKey = new byte[65];
     final var importableCvc = createCvc();
     final var cvcChain = List.of(importableCvc);
     when(cvcProcessorMock.createAndValidateCvc(
@@ -76,6 +78,9 @@ class ReadCvcScenarioResultProcessorTest {
 
     // when
     try (final var cvcSupportMock = mockStatic(CvCertificateSupport.class)) {
+      cvcSupportMock
+          .when(() -> CvCertificateSupport.publicKeyBytes(endEntityCvc))
+          .thenReturn(cardPublicKey);
       cvcSupportMock
           .when(() -> CvCertificateSupport.carBytes(importableCvc))
           .thenReturn("import-car".getBytes());
@@ -93,6 +98,9 @@ class ReadCvcScenarioResultProcessorTest {
     verify(cvcChainBuilderMock).build(sessionId, scenarioResult);
     verify(sessionAccessorMock)
         .storeAdditionalSteps(eq(sessionId), org.mockito.ArgumentMatchers.anyList());
+    verify(sessionAccessorMock)
+        .storeSessionData(sessionId, SessionStorageKey.ELC_CARD_PUBLIC_KEY, cardPublicKey);
+    verify(endEntityCvc).close();
   }
 
   @Test
@@ -113,6 +121,8 @@ class ReadCvcScenarioResultProcessorTest {
         .isInstanceOf(ScenarioException.class)
         .hasMessageContaining("Failed to prepare trusted-channel CVC chain")
         .hasMessageContaining("not a chain");
+    org.mockito.Mockito.verifyNoInteractions(sessionAccessorMock);
+    verify(endEntityCvc).close();
   }
 
   @Test

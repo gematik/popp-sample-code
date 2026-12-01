@@ -38,8 +38,9 @@ import org.springframework.stereotype.Service;
 /**
  * Validates eGK CVC and AUT certificate hashes against the hash database.
  *
- * <p>The service returns the state of an existing matching pair or derives hashes and certificate
- * expiry data for a new pair before delegating persistence and conflict handling.
+ * <p>A blocked individual certificate hash takes precedence over pair matches and new entries.
+ * Original file hashes remain unchanged. For an unblocked new pair, the service derives certificate
+ * expiry data before delegating persistence and conflict handling.
  */
 @Service
 @Slf4j
@@ -73,7 +74,10 @@ public class EgkHashValidationService {
     final var cvcHash = computeSHA256(cvc, sessionId);
     final var autHash = computeSHA256(aut, sessionId);
 
-    final var matchedEntry = egkEntryPersistenceService.findByCvcAndAutHash(cvcHash, autHash);
+    final var matchedEntry =
+        egkEntryPersistenceService
+            .findBlockedByCvcOrAutHash(cvcHash, autHash)
+            .or(() -> egkEntryPersistenceService.findByCvcAndAutHash(cvcHash, autHash));
 
     return matchedEntry
         .map(entry -> handleExistingEntry(entry, sessionId))

@@ -23,6 +23,7 @@ package de.gematik.refpopp.popp_server.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -30,6 +31,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import de.gematik.poppcommons.api.enums.BdeErrorCode;
+import de.gematik.poppcommons.api.exceptions.ImportDataException;
 import de.gematik.refpopp.popp_server.hashdb.EgkHashImportService;
 import de.gematik.refpopp.popp_server.hashdb.file.temp.EgkImportTempFileService;
 import java.io.IOException;
@@ -134,7 +137,32 @@ class CertHashImportControllerTest {
                         "Could not save uploaded file: cannot create temp file")));
 
     verify(egkHashImportService, never()).importData(any(), anyString());
-    verify(egkImportTempFileService).deleteFile(null);
+    verify(egkImportTempFileService, never()).deleteFile(any());
+  }
+
+  @Test
+  void importFailureReturnsInternalServerErrorAndCleansUp(@TempDir final Path tempDir)
+      throws Exception {
+    final var multipartFile =
+        new MockMultipartFile(
+            "file", "dummy.dat", MediaType.APPLICATION_OCTET_STREAM_VALUE, new byte[] {1, 2, 3});
+    final var sessionId = "sess-import-fail";
+    final var fakeTempFile = Files.createTempFile(tempDir, "egk-", ".dat");
+    when(egkImportTempFileService.createFile(importLocation)).thenReturn(fakeTempFile);
+    doThrow(
+            new ImportDataException(
+                sessionId,
+                "Internal verification details",
+                BdeErrorCode.SERVICE_INTERNAL_SERVER_ERROR))
+        .when(egkHashImportService)
+        .importData(fakeTempFile, sessionId);
+
+    mockMvc
+        .perform(multipart("/cert-hash/import").file(multipartFile).param("sessionId", sessionId))
+        .andExpect(status().isInternalServerError())
+        .andExpect(content().string("Cert hash import failed"));
+
+    verify(egkImportTempFileService).deleteFile(fakeTempFile);
   }
 
   @Test

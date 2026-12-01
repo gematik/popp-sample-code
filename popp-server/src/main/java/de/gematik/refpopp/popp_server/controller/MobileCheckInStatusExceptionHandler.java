@@ -46,7 +46,7 @@ public class MobileCheckInStatusExceptionHandler {
   @ExceptionHandler(PoppTokenGenerationRecordNotFoundException.class)
   public ResponseEntity<ErrorResponse> handleNotFound(
       PoppTokenGenerationRecordNotFoundException ex) {
-    return error(HttpStatus.NOT_FOUND, "noResource", ex.getMessage());
+    return error(HttpStatus.NOT_FOUND, "noResource", "Status identifier unknown for this client");
   }
 
   @ExceptionHandler(RuntimeException.class)

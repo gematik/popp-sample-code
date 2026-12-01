@@ -36,13 +36,20 @@ import de.gematik.refpopp.popp_server.model.PoppMessageRecord;
 import de.gematik.refpopp.popp_server.model.PoppTokenGenerationRecord;
 import de.gematik.refpopp.popp_server.model.PoppTokenGenerationStatus;
 import de.gematik.refpopp.popp_server.scenario.common.token.PoppTokenCreator;
+import de.gematik.refpopp.popp_server.scenario.common.token.UserInfo;
+import de.gematik.refpopp.popp_server.security.InvalidZetaUserInfoException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class TokenDeliveryServiceTest {
+
+  private static final UserInfo USER_INFO = new UserInfo("actor", "1.2.276.0.76.4.50", null, null);
 
   private PendingTokenDeliveryLookupService lookupService;
   private PoppTokenCreator tokenCreator;
@@ -58,9 +65,35 @@ class TokenDeliveryServiceTest {
   }
 
   @Test
+  void rejectsMissingAuthenticatedIdentifierBeforeLookingUpOrSigningRecords() {
+    for (final var userInfo :
+        new UserInfo[] {
+          null,
+          new UserInfo(null, USER_INFO.professionOID(), null, null),
+          new UserInfo("", USER_INFO.professionOID(), null, null),
+          new UserInfo(" ", USER_INFO.professionOID(), null, null)
+        }) {
+      assertThatThrownBy(() -> service.deliver(userInfo, "actor", null, 1))
+          .isInstanceOf(InvalidZetaUserInfoException.class);
+    }
+    verifyNoInteractions(lookupService, tokenCreator, recordService);
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"other-actor", "ACTOR", " actor", "actor "})
+  void rejectsMismatchingIdentifiersBeforeLookingUpOrSigningRecords(String requestedActor) {
+    assertThatThrownBy(() -> service.deliver(USER_INFO, requestedActor, List.of(), 1))
+        .isInstanceOf(TokenDeliveryForbiddenException.class)
+        .hasMessage("Requested Telematik-ID does not match authenticated user identity");
+
+    verifyNoInteractions(lookupService, tokenCreator, recordService);
+  }
+
+  @Test
   void rejectsUnknownActorOrWorkplacesWithoutLockingOrSigning() {
     final var workplaces = List.of("workplace");
-    assertThatThrownBy(() -> service.deliver("actor", workplaces, 10))
+    assertThatThrownBy(() -> service.deliver(USER_INFO, "actor", workplaces, 10))
         .isInstanceOf(TokenDeliveryNotFoundException.class);
 
     verify(lookupService, never()).lockForDelivery(any(), any(), anyInt());
@@ -72,7 +105,7 @@ class TokenDeliveryServiceTest {
     when(lookupService.hasMatchingRecords("actor", null)).thenReturn(true);
     when(lookupService.lockForDelivery("actor", null, 1)).thenReturn(List.of());
 
-    final var result = service.deliver("actor", null, 1);
+    final var result = service.deliver(USER_INFO, "actor", null, 1);
 
     assertThat(result.poppTokens()).isEmpty();
     assertThat(result.hasMore()).isFalse();
@@ -93,7 +126,7 @@ class TokenDeliveryServiceTest {
     when(recordService.markTokenDelivered(second.getMessageId())).thenReturn(delivered(second));
     when(lookupService.hasPending("actor", workplaces)).thenReturn(true);
 
-    final var result = service.deliver("actor", workplaces, 2);
+    final var result = service.deliver(USER_INFO, "actor", workplaces, 2);
 
     assertThat(result.poppTokens())
         .extracting(TokenDeliveryItem::token)
@@ -121,7 +154,7 @@ class TokenDeliveryServiceTest {
     when(tokenCreator.createPoppToken(tokenRecord))
         .thenThrow(new IllegalStateException("signing failed"));
 
-    assertThatThrownBy(() -> service.deliver("actor", null, 1))
+    assertThatThrownBy(() -> service.deliver(USER_INFO, "actor", null, 1))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("signing failed");
     verifyNoInteractions(recordService);
@@ -151,7 +184,7 @@ class TokenDeliveryServiceTest {
     when(tokenCreator.createPoppToken(tokenRecord)).thenReturn("jwt");
     when(recordService.markTokenDelivered(tokenRecord.getMessageId())).thenReturn(message);
 
-    assertThatThrownBy(() -> service.deliver("actor", null, 1))
+    assertThatThrownBy(() -> service.deliver(USER_INFO, "actor", null, 1))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Could not mark PoPP token as delivered: " + tokenRecord.getMessageId());
     verify(lookupService, never()).hasPending(any(), any());

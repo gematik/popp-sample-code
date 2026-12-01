@@ -23,8 +23,10 @@ paths:
         parses `EgkTransferEntry` objects and processes them asynchronously
         using consumer threads, batching writes via the `BatchFlusherFactory`.
         Import metrics (imported, blocked, skipped) are collected through
-        `ImportReportProcessor`. If the CMS signature is invalid, the service
-        logs a warning and finalizes the report without persisting entries.
+        `ImportReportProcessor`. A missing, invalid or untrusted CMS signature
+        is rejected with HTTP 400 before any database access or entry processing.
+        Propagated CMS verification or import-processing exceptions return HTTP 500.
+        Temporary-upload cleanup is attempted after both successful and failed imports.
       operationId: importCertHashFile
       requestBody:
         required: true
@@ -46,23 +48,31 @@ paths:
                   description: Optional session identifier used for logging and import report tracking.
       responses:
         '200':
-          description: File was accepted and processing was started without controller errors.
+          description: The signature was accepted and the import completed without propagated errors.
           content:
             text/plain:
               schema:
                 type: string
               example: Request to import cert hash file was successful
         '400':
-          description: The multipart request did not contain a file.
+          description: The file is empty, or its CMS signature is missing, invalid or not trusted.
           content:
             text/plain:
               schema:
                 type: string
-              example: No file uploaded
+              examples:
+                emptyFile:
+                  value: No file uploaded
+                invalidSignature:
+                  value: CMS signature is missing, invalid or not trusted
         '500':
-          description: Storing the uploaded file failed before the service was invoked.
+          description: Storing the upload, verifying the CMS data or processing the import failed.
           content:
             text/plain:
               schema:
                 type: string
-              example: 'Could not save uploaded file: <detailed error message>'
+              examples:
+                uploadFailure:
+                  value: 'Could not save uploaded file: <detailed error message>'
+                importFailure:
+                  value: Cert hash import failed

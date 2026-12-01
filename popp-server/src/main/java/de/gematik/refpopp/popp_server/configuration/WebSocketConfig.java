@@ -24,6 +24,7 @@ import de.gematik.refpopp.popp_server.handler.WebSocketHandler;
 import de.gematik.refpopp.popp_server.scenario.common.orchestrator.MessageHandlerOrchestrator;
 import de.gematik.refpopp.popp_server.scenario.common.orchestrator.MessageOrchestrator;
 import de.gematik.refpopp.popp_server.scenario.common.provider.CardScenarioProvider;
+import de.gematik.refpopp.popp_server.security.ZetaUserInfoInterceptor;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,6 +51,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
   private final ObjectMapper objectMapper;
 
   private final CardScenarioProvider scenarioProvider;
+  private final ZetaUserInfoInterceptor userInfoInterceptor;
 
   /** Number of worker threads processing incoming WebSocket messages concurrently. */
   @Value("${popp-server.message-processing.pool-size:16}")
@@ -67,17 +69,21 @@ public class WebSocketConfig implements WebSocketConfigurer {
       final SessionContainer sessionContainer,
       final MessageHandlerOrchestrator egkOrchestrator,
       final ObjectMapper objectMapper,
-      final CardScenarioProvider scenarioProvider) {
+      final CardScenarioProvider scenarioProvider,
+      final ZetaUserInfoInterceptor userInfoInterceptor) {
     this.sessionContainer = sessionContainer;
     this.egkOrchestrator = egkOrchestrator;
     this.objectMapper = objectMapper;
     this.scenarioProvider = scenarioProvider;
+    this.userInfoInterceptor = userInfoInterceptor;
   }
 
   @Override
   public void registerWebSocketHandlers(final WebSocketHandlerRegistry registry) {
     log.debug("| Entering registerWebSocketHandlers()");
-    registry.addHandler(webSocketHandler(), "/popp/practitioner/api/v1/token-generation-ehc");
+    registry
+        .addHandler(webSocketHandler(), "/popp/practitioner/api/v1/token-generation-ehc")
+        .addInterceptors(userInfoInterceptor);
     log.debug("| Exiting registerWebSocketHandlers()");
   }
 

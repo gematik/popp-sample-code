@@ -51,6 +51,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class SignedJwksServiceTest {
 
+  private static final String ISSUER = "https://popp.example.de";
+  private static final String SUBJECT = "https://popp.example.de";
   private static final String KEYSTORE_PASSWORD = "secret";
   private static final String ENTITY_SIGNING_ALIAS = "entity-signing";
   private static final String POPP_TOKEN_SIGNING_ALIAS = "popp-token-signing";
@@ -70,6 +72,8 @@ class SignedJwksServiceTest {
   @BeforeEach
   void setUp() {
     FederationProperties federationProperties = new FederationProperties();
+    federationProperties.setIssuer(ISSUER);
+    federationProperties.setSubject(SUBJECT);
     federationProperties.setEntitySigningAlias(ENTITY_SIGNING_ALIAS);
     federationProperties.setPoppTokenSigningAlias(POPP_TOKEN_SIGNING_ALIAS);
 
@@ -124,7 +128,13 @@ class SignedJwksServiceTest {
 
     Map<String, Object> payload = JsonUtil.parseJson(jws.getPayload());
 
-    assertThat(payload).containsOnlyKeys("keys");
+    assertThat(payload)
+        .containsOnlyKeys("keys", "iss", "sub", "iat", "exp")
+        .containsEntry("iss", ISSUER)
+        .containsEntry("sub", SUBJECT);
+    var iat = ((Number) payload.get("iat")).longValue();
+    var exp = ((Number) payload.get("exp")).longValue();
+    assertThat(exp - iat).isEqualTo(24 * 60 * 60);
 
     @SuppressWarnings("unchecked")
     List<Map<String, Object>> keys = (List<Map<String, Object>>) payload.get("keys");

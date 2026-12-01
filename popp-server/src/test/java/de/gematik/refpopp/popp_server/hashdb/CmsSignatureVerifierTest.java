@@ -27,8 +27,10 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -36,6 +38,8 @@ import java.security.cert.X509Certificate;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.Set;
+import org.bouncycastle.cms.CMSProcessableByteArray;
+import org.bouncycastle.cms.CMSSignedDataGenerator;
 import org.bouncycastle.cms.CMSSignedDataParser;
 import org.bouncycastle.cms.SignerId;
 import org.bouncycastle.cms.SignerInformation;
@@ -103,6 +107,27 @@ class CmsSignatureVerifierTest {
   }
 
   @Test
+  void shouldReturnFalseWhenCmsContainsNoSigners() throws Exception {
+    sut =
+        new CmsSignatureVerifier(
+            keyStoreMock,
+            new CMSSignedDataParserFactory(),
+            trustedCertificateFinderMock,
+            signerInfoVerifierBuilderMock);
+    sut.registerProvider();
+    final var unsignedCms =
+        new CMSSignedDataGenerator()
+            .generate(new CMSProcessableByteArray(new byte[] {1, 2, 3}), true)
+            .getEncoded();
+
+    try (final var cmsStream = new ByteArrayInputStream(unsignedCms)) {
+      assertThat(sut.isSignatureValid(cmsStream, "testSession")).isFalse();
+    }
+
+    verifyNoInteractions(trustedCertificateFinderMock, signerInfoVerifierBuilderMock);
+  }
+
+  @Test
   void shouldReturnFalseWhenNoTrustedCertificateFound() throws Exception {
     final InputStream cmsStream = mock(InputStream.class);
     final var parserMock = mock(CMSSignedDataParser.class, RETURNS_DEEP_STUBS);
@@ -138,11 +163,14 @@ class CmsSignatureVerifierTest {
     when(parserFactoryMock.createParser(cmsStream, "testSession")).thenReturn(parserMock);
     when(parserMock.getSignerInfos().getSigners()).thenReturn(Set.of(signerInfoMock));
     when(signerInfoMock.getSID()).thenReturn(mock(SignerId.class));
+    when(trustedCertificateFinderMock.findTrustedCertificate(any(), any()))
+        .thenReturn(mock(X509Certificate.class));
 
     final boolean result = sut.isSignatureValid(cmsStream, "testSession");
 
     assertThat(result).isFalse();
     verify(parserMock).getSignedContent();
+    verify(signerInfoMock).verify(any());
   }
 
   @Test

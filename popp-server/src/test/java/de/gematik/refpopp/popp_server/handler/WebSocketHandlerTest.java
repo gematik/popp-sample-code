@@ -21,6 +21,7 @@
 package de.gematik.refpopp.popp_server.handler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -52,21 +53,22 @@ import de.gematik.refpopp.popp_server.scenario.common.token.UserInfo;
 import de.gematik.refpopp.popp_server.scenario.contactbased.ContactBasedScenarioProcessingService;
 import de.gematik.refpopp.popp_server.scenario.contactbased.ContactBasedScenariosProvider;
 import de.gematik.refpopp.popp_server.scenario.openegk.OpenEgkScenariosProvider;
+import de.gematik.refpopp.popp_server.security.ZetaUserInfoInterceptor;
 import de.gematik.refpopp.popp_server.sessionmanagement.LogicalSessionId;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionAccessor;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer.SessionStorageKey;
 import java.io.IOException;
 import java.lang.reflect.Method;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.springframework.http.HttpHeaders;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -100,7 +102,11 @@ class WebSocketHandlerTest {
             1024 // sendBufferSizeLimit
             );
     sessionMock = mock(WebSocketSession.class);
-    when(sessionMock.getHandshakeHeaders()).thenReturn(new HttpHeaders());
+    when(sessionMock.getAttributes())
+        .thenReturn(
+            Map.of(
+                ZetaUserInfoInterceptor.USER_INFO_ATTRIBUTE,
+                new UserInfo("actor-123", "1.2.276.0.76.4.50", "gematik", "max.mustermann")));
     // ensure session id is non-null for tests - ConcurrentHashMap does not allow null keys
     when(sessionMock.getId()).thenReturn("session1");
   }
@@ -317,13 +323,18 @@ class WebSocketHandlerTest {
     }
   }
 
-  @Test
-  void rejectsStartWithoutClientSessionIdAsInvalidMessage() throws IOException {
-    invokeProcessMessageSync(
-        sut,
-        sessionMock,
-        new TextMessage(
-            "{\"type\":\"Start\",\"version\":\"1.0.0\",\"cardConnectionType\":\"contact-standard\"}"));
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"type\":\"Start\",\"version\":\"1.0.0\",\"cardConnectionType\":\"contact-standard\"}",
+        "{\"type\":\"Start\",\"version\":\"1.0.0\",\"clientSessionId\":null,\"cardConnectionType\":\"contact-standard\"}",
+        "{\"type\":\"Start\",\"version\":\"1.0.0\",\"clientSessionId\":\"\",\"cardConnectionType\":\"contact-standard\"}",
+        "{\"type\":\"Start\",\"version\":\"1.0.0\",\"clientSessionId\":\" \\t\\n"
+            + "\",\"cardConnectionType\":\"contact-standard\"}"
+      })
+  void rejectsStartWithMissingOrBlankClientSessionIdAsInvalidMessage(final String payload)
+      throws IOException {
+    invokeProcessMessageSync(sut, sessionMock, new TextMessage(payload));
 
     verifyNoInteractions(messageHandlerOrchestratorMock, sessionContainerMock);
     final var errorCaptor = ArgumentCaptor.forClass(TextMessage.class);
@@ -332,6 +343,7 @@ class WebSocketHandlerTest {
         objectMapper.readValue(errorCaptor.getValue().getPayload(), ErrorMessage.class);
     assertThat(error.getErrorCode())
         .isEqualTo(String.valueOf(BdeErrorCode.INVALID_MESSAGE.getBdeCode()));
+    assertThat(error.getErrorDetail()).contains("Start message requires clientSessionId");
   }
 
   @Test
@@ -606,7 +618,11 @@ class WebSocketHandlerTest {
             1024);
     final var otherSession = mock(WebSocketSession.class);
     when(otherSession.getId()).thenReturn("session2");
-    when(otherSession.getHandshakeHeaders()).thenReturn(new HttpHeaders());
+    when(otherSession.getAttributes())
+        .thenReturn(
+            Map.of(
+                ZetaUserInfoInterceptor.USER_INFO_ATTRIBUTE,
+                new UserInfo("actor-other", "1.2.276.0.76.4.50", null, null)));
     final var firstStarted = new CountDownLatch(1);
     final var releaseFirst = new CountDownLatch(1);
     final var secondStarted = new CountDownLatch(1);
@@ -735,18 +751,9 @@ class WebSocketHandlerTest {
   }
 
   @Test
-  void afterConnectionEstablishedStoresUserInfoWhenHeaderContainsValidBase64Json() {
+  void afterConnectionEstablishedStoresValidatedHandshakeIdentity() {
     // given
     when(sessionMock.getId()).thenReturn("session1");
-    final var headers = new HttpHeaders();
-    final var userInfoJson =
-        """
-        {"identifier":"actor-123","professionOID":"1.2.276.0.76.4.50","organizationName":"gematik","commonName":"max.mustermann"}
-        """;
-    headers.add(
-        "zeta-user-info",
-        Base64.getEncoder().encodeToString(userInfoJson.getBytes(StandardCharsets.UTF_8)));
-    when(sessionMock.getHandshakeHeaders()).thenReturn(headers);
     final var userInfoCaptor = ArgumentCaptor.forClass(UserInfo.class);
 
     // when
@@ -763,44 +770,22 @@ class WebSocketHandlerTest {
   }
 
   @Test
-  void afterConnectionEstablishedDoesNotStoreUserInfoWhenHeaderIsInvalidBase64() {
-    // given
-    when(sessionMock.getId()).thenReturn("session1");
-    final var headers = new HttpHeaders();
-    headers.add("zeta-user-info", "%%%invalid%%%");
-    when(sessionMock.getHandshakeHeaders()).thenReturn(headers);
+  void afterConnectionEstablishedRejectsMissingValidatedIdentity() {
+    when(sessionMock.getAttributes()).thenReturn(Map.of());
 
-    // when
-    sut.afterConnectionEstablished(sessionMock);
-
-    // then
-    verify(sessionContainerMock, never())
-        .storeSessionData(
-            eq("session1"),
-            eq(SessionContainer.SessionStorageKey.ZETA_USER_INFO),
-            any(UserInfo.class));
+    assertThatIllegalStateException()
+        .isThrownBy(() -> sut.afterConnectionEstablished(sessionMock))
+        .withMessage("Validated ZETA user info missing from WebSocket handshake");
+    verifyNoInteractions(sessionContainerMock);
   }
 
   @Test
-  void afterConnectionEstablishedDoesNotStoreUserInfoWhenHeaderContainsInvalidJson() {
-    // given
-    when(sessionMock.getId()).thenReturn("session1");
-    final var headers = new HttpHeaders();
-    final var invalidJson = "{not-valid-json}";
-    headers.add(
-        "zeta-user-info",
-        Base64.getEncoder().encodeToString(invalidJson.getBytes(StandardCharsets.UTF_8)));
-    when(sessionMock.getHandshakeHeaders()).thenReturn(headers);
+  void afterConnectionEstablishedRejectsUntypedIdentity() {
+    when(sessionMock.getAttributes())
+        .thenReturn(Map.of(ZetaUserInfoInterceptor.USER_INFO_ATTRIBUTE, "actor-123"));
 
-    // when
-    sut.afterConnectionEstablished(sessionMock);
-
-    // then
-    verify(sessionContainerMock, never())
-        .storeSessionData(
-            eq("session1"),
-            eq(SessionContainer.SessionStorageKey.ZETA_USER_INFO),
-            any(UserInfo.class));
+    assertThatIllegalStateException().isThrownBy(() -> sut.afterConnectionEstablished(sessionMock));
+    verifyNoInteractions(sessionContainerMock);
   }
 
   @Test

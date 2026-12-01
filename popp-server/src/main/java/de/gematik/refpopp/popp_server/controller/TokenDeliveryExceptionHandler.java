@@ -21,6 +21,7 @@
 package de.gematik.refpopp.popp_server.controller;
 
 import de.gematik.refpopp.popp_server.tokengeneration.InvalidTokenDeliveryRequestException;
+import de.gematik.refpopp.popp_server.tokengeneration.TokenDeliveryForbiddenException;
 import de.gematik.refpopp.popp_server.tokengeneration.TokenDeliveryNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -57,6 +58,12 @@ public class TokenDeliveryExceptionHandler {
   @ExceptionHandler(TokenDeliveryNotFoundException.class)
   public ResponseEntity<ErrorResponse> handleNotFound(TokenDeliveryNotFoundException ex) {
     return error(HttpStatus.NOT_FOUND, "noResource", ex.getMessage());
+  }
+
+  @ExceptionHandler(TokenDeliveryForbiddenException.class)
+  public ResponseEntity<ErrorResponse> handleForbidden(TokenDeliveryForbiddenException ex) {
+    log.warn("Rejecting PoPP token delivery: {}", ex.getMessage());
+    return error(HttpStatus.FORBIDDEN, "telematikIdMismatch", ex.getMessage());
   }
 
   @ExceptionHandler(RuntimeException.class)

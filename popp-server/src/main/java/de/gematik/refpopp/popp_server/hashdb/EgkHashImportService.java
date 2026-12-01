@@ -103,30 +103,34 @@ public class EgkHashImportService {
    *                  </pre>
    *
    * @param sessionId The session ID for logging purposes.
+   * @throws InvalidCmsSignatureException if the CMS signature is missing, invalid or not trusted
    */
   public void importData(final Path path, final String sessionId) {
+    if (!verifySignature(path, sessionId)) {
+      log.warn(
+          "| sessionId {}: Import rejected: CMS signature is missing, invalid or not trusted",
+          sessionId);
+      throw new InvalidCmsSignatureException();
+    }
+
     ImportReportEntry report = importReportProcessor.createReport(sessionId);
     AtomicLong importedCount = new AtomicLong(0);
     AtomicLong blockedCount = new AtomicLong(0);
     AtomicLong skippedCount = new AtomicLong(0);
     AtomicLong totalProcessedCount = new AtomicLong(0);
 
-    if (verifySignature(path, sessionId)) {
-      final BlockingQueue<Optional<EgkTransferEntry>> queue =
-          new ArrayBlockingQueue<>(NUM_CONSUMER_THREADS * 2);
-      final ExecutorService exec = Executors.newFixedThreadPool(NUM_CONSUMER_THREADS);
-      try {
-        startConsumers(
-            sessionId, exec, queue, importedCount, blockedCount, skippedCount, totalProcessedCount);
-        enqueueParsedEntries(path, sessionId, queue);
-      } catch (final InterruptedException e) {
-        log.error("| sessionId {}: Interrupted while processing queue", sessionId, e);
-        Thread.currentThread().interrupt();
-      } finally {
-        shutdownAndAwaitTermination(sessionId, queue, exec);
-      }
-    } else {
-      log.warn("| sessionId {}: Signature invalid", sessionId);
+    final BlockingQueue<Optional<EgkTransferEntry>> queue =
+        new ArrayBlockingQueue<>(NUM_CONSUMER_THREADS * 2);
+    final ExecutorService exec = Executors.newFixedThreadPool(NUM_CONSUMER_THREADS);
+    try {
+      startConsumers(
+          sessionId, exec, queue, importedCount, blockedCount, skippedCount, totalProcessedCount);
+      enqueueParsedEntries(path, sessionId, queue);
+    } catch (final InterruptedException e) {
+      log.error("| sessionId {}: Interrupted while processing queue", sessionId, e);
+      Thread.currentThread().interrupt();
+    } finally {
+      shutdownAndAwaitTermination(sessionId, queue, exec);
     }
 
     importReportProcessor.finalizeReport(
@@ -237,29 +241,47 @@ public class EgkHashImportService {
 
         final EgkTransferEntry entry = optionalEntry.get();
 
-        try {
-          var processedEntries = egkEntryProcessor.process(entry, sessionId);
-          totalProcessedCount.addAndGet(processedEntries.size());
-
-          for (EgkEntry processedEntry : processedEntries) {
-            if (processedEntry.getState() == EgkEntryState.IMPORTED) {
-              importedCount.incrementAndGet();
-            } else if (processedEntry.getState() == EgkEntryState.BLOCKED) {
-              blockedCount.incrementAndGet();
-            } else {
-              skippedCount.incrementAndGet();
-            }
-          }
-
-          flusher.addAll(processedEntries);
-        } catch (Exception e) {
-          blockedCount.incrementAndGet();
-          log.debug("| sessionId {}: Error processing entry: {}", sessionId, e.getMessage());
-        }
+        processEntry(
+            sessionId,
+            entry,
+            flusher,
+            importedCount,
+            blockedCount,
+            skippedCount,
+            totalProcessedCount);
       }
       flusher.flushRemaining();
     } catch (final InterruptedException ie) {
       Thread.currentThread().interrupt();
+    }
+  }
+
+  private void processEntry(
+      final String sessionId,
+      final EgkTransferEntry entry,
+      final BatchFlusher<EgkEntry> flusher,
+      final AtomicLong importedCount,
+      final AtomicLong blockedCount,
+      final AtomicLong skippedCount,
+      final AtomicLong totalProcessedCount) {
+    try {
+      var processedEntries = egkEntryProcessor.process(entry, sessionId);
+      totalProcessedCount.addAndGet(processedEntries.size());
+
+      for (EgkEntry processedEntry : processedEntries) {
+        if (processedEntry.getState() == EgkEntryState.IMPORTED) {
+          importedCount.incrementAndGet();
+        } else if (processedEntry.getState() == EgkEntryState.BLOCKED) {
+          blockedCount.incrementAndGet();
+        } else {
+          skippedCount.incrementAndGet();
+        }
+      }
+
+      flusher.addAll(processedEntries);
+    } catch (Exception e) {
+      blockedCount.incrementAndGet();
+      log.debug("| sessionId {}: Error processing entry: {}", sessionId, e.getMessage());
     }
   }
 }

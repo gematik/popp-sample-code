@@ -21,7 +21,9 @@
 package de.gematik.refpopp.popp_server.hashdb;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,6 +36,9 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 class EgkEntryPersistenceServiceTest {
@@ -44,6 +49,40 @@ class EgkEntryPersistenceServiceTest {
   void setUp() {
     certHashRepositoryMock = mock(CertHashRepository.class);
     sut = new EgkEntryPersistenceService(certHashRepositoryMock);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void findsBlockedEntriesByEitherHashWithoutWriting(final boolean blockedCvc) {
+    final var cvcHash = new byte[] {1};
+    final var autHash = new byte[] {2};
+    final var active = new EgkEntry();
+    active.setState(EgkEntryState.IMPORTED);
+    final var blocked = new EgkEntry();
+    blocked.setState(EgkEntryState.BLOCKED);
+    when(certHashRepositoryMock.findByCvcHash(cvcHash))
+        .thenReturn(blockedCvc ? List.of(active, blocked) : List.of(active));
+    when(certHashRepositoryMock.findByAutHash(autHash)).thenReturn(List.of(active, blocked));
+
+    assertThat(sut.findBlockedByCvcOrAutHash(cvcHash, autHash)).contains(blocked);
+    verify(certHashRepositoryMock, never()).save(any());
+    verify(certHashRepositoryMock, never()).saveAll(any());
+    verify(certHashRepositoryMock, never()).findByCvcHashAndAutHash(any(), any());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = EgkEntryState.class,
+      names = {"IMPORTED", "AD_HOC"})
+  void doesNotTreatUnblockedEntriesAsBlocked(final EgkEntryState state) {
+    final var cvcHash = new byte[] {1};
+    final var autHash = new byte[] {2};
+    final var active = new EgkEntry();
+    active.setState(state);
+    when(certHashRepositoryMock.findByCvcHash(cvcHash)).thenReturn(List.of(active));
+    when(certHashRepositoryMock.findByAutHash(autHash)).thenReturn(List.of(active));
+
+    assertThat(sut.findBlockedByCvcOrAutHash(cvcHash, autHash)).isEmpty();
   }
 
   @Test

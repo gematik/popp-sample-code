@@ -64,7 +64,7 @@ INSERT INTO import_report_entries (session_id, start_time, end_time, imported_co
 CREATE TABLE popp_message_records (
                                      id UUID PRIMARY KEY,
                                      status VARCHAR(8) NOT NULL DEFAULT 'pending',
-                                     client_id VARCHAR(255) NOT NULL,
+                                     client_id TEXT NOT NULL,
                                      created_at TIMESTAMP WITH TIME ZONE NOT NULL,
                                      expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
                                      token_delivered_at TIMESTAMP WITH TIME ZONE,
@@ -100,7 +100,7 @@ CREATE INDEX idx_popp_message_records_expires_at ON popp_message_records (expire
 
 -- changeSet poppserver:11
 INSERT INTO popp_message_records (id, client_id, created_at, expires_at)
-SELECT id, 'CLIENT-1', created_at, created_at + INTERVAL '72 hours'
+SELECT id, 'client-instance-1', created_at, created_at + INTERVAL '72 hours'
 FROM (VALUES
           ('ad969c8e-c84f-4e3f-bcc9-41766bc1b174'::uuid, CURRENT_TIMESTAMP - INTERVAL '10 minutes'),
           ('bd969c8e-c84f-4e3f-bcc9-41766bc1b174'::uuid, CURRENT_TIMESTAMP - INTERVAL '5 minutes'),

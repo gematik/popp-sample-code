@@ -31,6 +31,7 @@ import de.gematik.poppcommons.api.exceptions.ScenarioException;
 import de.gematik.refpopp.popp_server.scenario.common.provider.AbstractCardScenarios.Scenario;
 import de.gematik.refpopp.popp_server.scenario.common.provider.AbstractCardScenarios.StepDefinition;
 import de.gematik.refpopp.popp_server.scenario.common.provider.CommunicationMode;
+import de.gematik.refpopp.popp_server.scenario.contactbased.trustedchannel.ElcSessionContext;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer.SessionStorageKey;
 import java.util.List;
 import java.util.Optional;
@@ -50,6 +51,19 @@ public class SessionAccessor {
    */
   public SessionAccessor(final SessionContainer sessionContainer) {
     this.sessionContainer = sessionContainer;
+  }
+
+  public void storeElcSessionContext(final String sessionId, final ElcSessionContext context) {
+    sessionContainer.storeElcSessionContext(sessionId, context);
+  }
+
+  public ElcSessionContext getElcSessionContext(final String sessionId) {
+    return sessionContainer
+        .retrieveElcSessionContext(sessionId)
+        .orElseThrow(
+            () ->
+                new ScenarioException(
+                    sessionId, "No ELC context found", BdeErrorCode.UNSUPPORTED_WORKFLOW));
   }
 
   /**

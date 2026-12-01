@@ -1,5 +1,7 @@
 certificates:
-  root: "certificates/root/GEM.EGK-CA51_TEST-ONLY.der"
+  ehc-tsl:
+    location: "https://download-ref.tsl.ti-dienste.de/ECC/ECC-RSA_TSL-ref.xml"
+    anchor: "classpath:certificates/root/GEM.TSL-CA28_TEST-ONLY.der"
   cvc-end-entity: "certificates/cvc/80276001011699902101-cvc-flag0.crt"
   cvc-certificate: "certificates/cvc/DEGXX120223.crt"
   connector-keystore: "classpath:certificates/signer/popp-Server-nist-komp61.jks"
@@ -25,6 +27,5 @@ cert-hash-import:
 
 jwt-token:
   popp:
-    actor-id: "telematik-id"
     actor-profession-oid: "1.2.276.0.76.4.50"
     authorization-details: "details"

@@ -31,12 +31,10 @@ import de.gematik.refpopp.popp_server.communication.WebSocketSessionCommunicatio
 import de.gematik.refpopp.popp_server.scenario.common.orchestrator.MessageOrchestrator;
 import de.gematik.refpopp.popp_server.scenario.common.provider.CardScenarioProvider;
 import de.gematik.refpopp.popp_server.scenario.common.token.UserInfo;
+import de.gematik.refpopp.popp_server.security.ZetaUserInfoInterceptor;
 import de.gematik.refpopp.popp_server.sessionmanagement.LogicalSessionId;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -44,7 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
-import org.springframework.http.HttpHeaders;
+import org.springframework.util.StringUtils;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -56,7 +54,6 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 public class WebSocketHandler extends AbstractWebSocketHandler {
 
-  private static final String HEADER_ZETA_USER_INFO = "zeta-user-info";
   private final SessionContainer sessionContainer;
   private final MessageOrchestrator egkMessageOrchestrator;
   private final ObjectMapper mapper;
@@ -106,14 +103,14 @@ public class WebSocketHandler extends AbstractWebSocketHandler {
 
   @Override
   public void afterConnectionEstablished(final WebSocketSession session) {
+    if (!(session.getAttributes().get(ZetaUserInfoInterceptor.USER_INFO_ATTRIBUTE)
+        instanceof final UserInfo userInfo)) {
+      throw new IllegalStateException("Validated ZETA user info missing from WebSocket handshake");
+    }
     log.info("| {} Connection to server established", session.getId());
     connections.put(session.getId(), decorate(session));
-    extractUserInfo(session.getHandshakeHeaders())
-        .flatMap(this::parseUserInfo)
-        .ifPresent(
-            userInfo ->
-                sessionContainer.storeSessionData(
-                    session.getId(), SessionContainer.SessionStorageKey.ZETA_USER_INFO, userInfo));
+    sessionContainer.storeSessionData(
+        session.getId(), SessionContainer.SessionStorageKey.ZETA_USER_INFO, userInfo);
     storeFirstScenarioInSession(session);
   }
 
@@ -199,7 +196,7 @@ public class WebSocketHandler extends AbstractWebSocketHandler {
       final SessionCommunication transportCommunication,
       final SessionCommunication requestCommunication,
       final StartMessage message) {
-    if (message.getClientSessionId() == null || message.getClientSessionId().isBlank()) {
+    if (!StringUtils.hasText(message.getClientSessionId())) {
       throw new ScenarioException(
           transportCommunication.getSessionId(),
           "Start message requires clientSessionId",
@@ -275,31 +272,6 @@ public class WebSocketHandler extends AbstractWebSocketHandler {
       if (LogicalSessionId.isLogical(e.getSessionId())) {
         sessionContainer.clearRequestState(e.getSessionId());
       }
-    }
-  }
-
-  private Optional<String> extractUserInfo(final HttpHeaders headers) {
-    final var encoded = headers.getFirst(HEADER_ZETA_USER_INFO);
-
-    if (encoded == null || encoded.isBlank()) {
-      return Optional.empty();
-    }
-
-    try {
-      final byte[] decoded = Base64.getDecoder().decode(encoded);
-      return Optional.of(new String(decoded, StandardCharsets.UTF_8));
-    } catch (IllegalArgumentException e) {
-      log.warn("Invalid zeta-user-info header", e);
-      return Optional.empty();
-    }
-  }
-
-  private Optional<UserInfo> parseUserInfo(final String userInfoJson) {
-    try {
-      return Optional.of(mapper.readValue(userInfoJson, UserInfo.class));
-    } catch (JacksonException e) {
-      log.error("Invalid zeta-user-info JSON", e);
-      return Optional.empty();
     }
   }
 }

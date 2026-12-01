@@ -5,6 +5,39 @@
 ### Known Issues
 - Standard-Kartenleser with Docker is not supported
 
+## Release 2.11.0
+
+### fixed
+- The signed JWKS (`/.well-known/signed-jwks`) now contains the claims `iss`, `sub`, `iat` and `exp` (24 h validity)
+  in addition to `keys` (A_26533).
+- The client rejects a signed JWKS without `exp`, with a passed `exp`, or with an `iat` older than 24 h.
+- Hash-DB imports now reject CMS packages without a valid trusted signature and return clearer HTTP error responses.
+- eGK flows now validate CH.AUT certificates against eGK issuing CAs from the gematik TSL, including OCSP-based revocation checks.
+- The gematik TSL is loaded at startup and refreshed daily, allowing new test cards without configuration changes.
+- Contact-based eGK flows now protect CH.AUT access with ELC-derived Secure Messaging.
+- Hash-DB checks now prioritize BLOCKED CVC/AUT hashes over pair matches and new entries.
+
+### acknowledgements
+- Thanks to Lubin Leclanche (Leclanche Web, France) for responsibly reporting the vulnerability
+  addressed by the CH.AUT validation and Secure Messaging changes above.
+
+### changed
+- Updated the ZETA PEP image (`ngx_pep`) from 1.3.4 to 1.3.6.
+- Updated the ZETA PDP image (`keycloak-zeta`) from 1.3.3 to 1.3.5.
+- Updated ZETA JVM SDK from 1.3.2 to 2.0.4.
+- Enforced application-level recipient binding for REST token delivery: the requested Telematik-ID must exactly
+  match the validated ZETA identity before record lookup or signing. Mismatches return HTTP 403.
+- REST token delivery and the eGK WebSocket handshake now require exactly one valid `ZETA-User-Info` header;
+  missing or invalid identities return HTTP 401. WebSocket tokens use the connection-bound identity without an `actor-id` fallback.
+  Header validation does not authenticate its source; a trusted, Guard-only backend access path remains a deployment prerequisite.
+- Status queries require the same client ID; foreign and unknown identifiers return the same HTTP 404 response.
+  Both mobile endpoints require `ZETA-Client-Data`; pending-record reuse retains the original owner.
+
+### added
+- Added executable local Swagger examples for mobile check-in, status queries and token delivery, including matching
+  synthetic Guard headers for isolated backend testing.
+
+
 ## Release 2.10.0
 
 ### added

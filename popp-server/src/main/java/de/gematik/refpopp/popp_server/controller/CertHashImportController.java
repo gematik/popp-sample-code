@@ -20,7 +20,9 @@
 
 package de.gematik.refpopp.popp_server.controller;
 
+import de.gematik.poppcommons.api.exceptions.ImportDataException;
 import de.gematik.refpopp.popp_server.hashdb.EgkHashImportService;
+import de.gematik.refpopp.popp_server.hashdb.InvalidCmsSignatureException;
 import de.gematik.refpopp.popp_server.hashdb.file.temp.EgkImportTempFileService;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -73,11 +75,20 @@ public class CertHashImportController {
       file.transferTo(path.toFile());
       egkHashImportService.importData(path, sessionId);
       return ResponseEntity.ok("Request to import cert hash file was successful");
+    } catch (final InvalidCmsSignatureException e) {
+      return ResponseEntity.badRequest().body(e.getMessage());
+    } catch (final ImportDataException e) {
+      log.error("| sessionId {}: Cert hash import failed", sessionId, e);
+      return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+          .body("Cert hash import failed");
     } catch (final IOException e) {
+      log.error("| sessionId {}: Could not save uploaded file", sessionId, e);
       return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
           .body("Could not save uploaded file: " + e.getMessage());
     } finally {
-      egkImportTempFileService.deleteFile(path);
+      if (path != null) {
+        egkImportTempFileService.deleteFile(path);
+      }
     }
   }
 }

@@ -24,9 +24,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import de.gematik.poppcommons.api.exceptions.CertificateParserException;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import org.bouncycastle.asn1.ASN1Encoding;
+import org.bouncycastle.asn1.ASN1Primitive;
+import org.bouncycastle.asn1.ASN1Sequence;
+import org.bouncycastle.asn1.BERSequence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 
 class X509CertificateParserTest {
@@ -61,7 +71,15 @@ class X509CertificateParserTest {
   }
 
   @Test
-  void parseShouldReturnX509CertificateFromByteArray() throws IOException {
+  void parseShouldSupportNonClasspathResources() throws IOException {
+    final var resource =
+        new ByteArrayResource(new ClassPathResource("root.der").getContentAsByteArray());
+
+    assertThat(x509CertificateParser.parse(resource)).isNotNull();
+  }
+
+  @Test
+  void parseShouldReturnX509CertificateFromByteArray() throws Exception {
     // given
     final var certificate = "root.der";
     final var resource = new ClassPathResource(certificate);
@@ -72,6 +90,46 @@ class X509CertificateParserTest {
 
     // then
     assertThat(x509Certificate).isNotNull();
+    assertThat(x509Certificate.getEncoded()).isEqualTo(contentAsByteArray);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"non-minimal-length", "indefinite"})
+  void acceptsEquivalentOuterBerEncodingsWithoutModifyingInput(final String encoding)
+      throws Exception {
+    final var original = new ClassPathResource("root.der").getContentAsByteArray();
+    final byte[] alias;
+    if ("indefinite".equals(encoding)) {
+      alias =
+          new BERSequence(ASN1Sequence.getInstance(original).toArray())
+              .getEncoded(ASN1Encoding.BER);
+    } else {
+      assertThat(original[1] & 0x80).isEqualTo(0x80);
+      final var output = new ByteArrayOutputStream();
+      output.write(original[0]);
+      output.write(0x80 | ((original[1] & 0x7f) + 1));
+      output.write(0);
+      output.write(original, 2, original.length - 2);
+      alias = output.toByteArray();
+    }
+    assertThat(ASN1Primitive.fromByteArray(alias).getEncoded(ASN1Encoding.DER)).isEqualTo(original);
+    final var originalAlias = alias.clone();
+
+    final var parsed = x509CertificateParser.parse(alias, "sessionId");
+
+    assertThat(parsed.getEncoded()).isEqualTo(original);
+    assertThat(alias).isEqualTo(originalAlias);
+  }
+
+  @Test
+  void resourceParsingStillAcceptsPemCertificates() throws Exception {
+    final var original = new ClassPathResource("root.der").getContentAsByteArray();
+    final var pem =
+        "-----BEGIN CERTIFICATE-----\n"
+            + Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(original)
+            + "\n-----END CERTIFICATE-----\n";
+    final var resource = new ByteArrayResource(pem.getBytes(StandardCharsets.US_ASCII));
+    assertThat(x509CertificateParser.parse(resource).getEncoded()).isEqualTo(original);
   }
 
   @Test

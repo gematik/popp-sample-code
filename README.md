@@ -738,18 +738,33 @@ header. The header identifies the client software in the format `<client ID>/<ve
 The client ID must contain 1 to 20 letters, digits or hyphens; the version must contain 1 to 15
 letters, digits, hyphens or dots.
 
+The backend also requires the validated `ZETA-User-Info` identity injected by ZETA Guard.
+Clients must not supply this header themselves. Missing or invalid identity data returns
+`401` with `errorCode: "invalidUserInfo"`. See the
+[server identity contract](popp-server/README.md#required-zeta-user-identity).
+The body's `telematikId` must exactly match the Guard-verified identity's `identifier`.
+A mismatch returns HTTP `403` with the error code `telematikIdMismatch`, before any
+record lookup, token signing or delivery-status change. Record selection uses the
+authenticated Telematik-ID, not an independently supplied recipient.
+
 | Request field | Required | Description |
 |---|---|---|
-| `telematikId` | Yes | Non-blank Telematik-ID of the healthcare institution. |
+| `telematikId` | Yes | Non-blank Telematik-ID of the healthcare institution; must exactly equal the Guard-verified `identifier`. |
 | `workplaceIds` | No | Array of workplace identifiers used to filter the records. Omit the field or use `[]` to include all workplaces. Each identifier must contain 1 to 64 characters and must not contain `/`, `:`, `*`, `?`, `"`, `<`, `>` or `\|`. |
 | `limit` | Yes | Maximum number of tokens to retrieve, as an integer from 1 to 100. |
 
 ### Example request and response
 
+For an isolated backend test only, simulate the Guard header as follows. In a Guard-backed
+deployment, send the request through the Guard with its required authentication instead.
+
 ```bash
+ZETA_USER_INFO=$(printf '%s' '{"identifier":"1-SMC-B-Testkarte--88311000016875","professionOID":"1.2.276.0.76.4.50"}' | base64 | tr -d '\n')
+
 curl -X POST http://localhost:8443/popp/practitioner/api/v1/token-deliveries \
   -H "Content-Type: application/json" \
   -H "x-useragent: CLIENT-1/2.1" \
+  -H "ZETA-User-Info: $ZETA_USER_INFO" \
   -d '{
     "telematikId": "1-SMC-B-Testkarte--88311000016875",
     "workplaceIds": ["Arbeitsplatz 1"],
@@ -785,7 +800,9 @@ is not automatically repeated if the client fails to receive the HTTP response.
 
 | HTTP status | `errorCode` | Meaning |
 |---|---|---|
-| `400 Bad Request` | `malformedRequest` | Missing or invalid header, request body or field value. |
+| `400 Bad Request` | `malformedRequest` | Missing or invalid `x-useragent`, request body or field value. |
+| `401 Unauthorized` | `invalidUserInfo` | Missing, ambiguous or invalid Guard identity. |
+| `403 Forbidden` | `telematikIdMismatch` | The requested Telematik-ID differs from the Guard identity; no records are selected or changed. |
 | `404 Not Found` | `noResource` | No records match the requested Telematik-ID and optional workplace filter. |
 | `500 Internal Server Error` | `internalError` | Token generation or delivery processing failed. |
 

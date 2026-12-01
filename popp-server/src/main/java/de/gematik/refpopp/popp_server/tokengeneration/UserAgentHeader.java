@@ -32,11 +32,4 @@ public final class UserAgentHeader {
   public static boolean isValid(final String value) {
     return value != null && PATTERN.matcher(value).matches();
   }
-
-  public static String clientId(final String value) {
-    if (!isValid(value)) {
-      throw new IllegalArgumentException("Invalid x-useragent header");
-    }
-    return value.substring(0, value.indexOf('/'));
-  }
 }

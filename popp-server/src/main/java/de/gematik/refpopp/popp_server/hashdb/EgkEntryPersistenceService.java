@@ -52,6 +52,18 @@ public class EgkEntryPersistenceService {
     return certHashRepository.findByCvcHashAndAutHash(cvcHash, autHash);
   }
 
+  /** Finds a blocked entry for either individual hash */
+  public Optional<EgkEntry> findBlockedByCvcOrAutHash(final byte[] cvcHash, final byte[] autHash) {
+    return certHashRepository.findByCvcHash(cvcHash).stream()
+        .filter(entry -> entry.getState() == BLOCKED)
+        .findFirst()
+        .or(
+            () ->
+                certHashRepository.findByAutHash(autHash).stream()
+                    .filter(entry -> entry.getState() == BLOCKED)
+                    .findFirst());
+  }
+
   public CheckResult process(final EgkTransferEntry egkTransferEntry, final String sessionId) {
     if (egkTransferEntry.getCommunicationMode() == CommunicationMode.CONTACT) {
       return processUnpairedContact(egkTransferEntry, sessionId);

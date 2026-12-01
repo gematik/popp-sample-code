@@ -63,14 +63,19 @@ public class CmsSignatureVerifier {
    *
    * @param cmsStream the byte array containing the CMS signed data
    * @param sessionId the session ID for error reporting
-   * @return true if the signature is valid, false otherwise
+   * @return true if at least one signer is present and all signatures verify against trusted
+   *     certificates, false otherwise
    */
   public boolean isSignatureValid(final InputStream cmsStream, final String sessionId) {
     try {
       final var parser = cmsSignedDataParserFactory.createParser(cmsStream, sessionId);
       parser.getSignedContent().drain();
-      final var signers = parser.getSignerInfos();
-      for (final var si : signers.getSigners()) {
+      final var signers = parser.getSignerInfos().getSigners();
+      if (signers.isEmpty()) {
+        log.warn("| sessionId {}: CMS contains no signers", sessionId);
+        return false;
+      }
+      for (final var si : signers) {
         final var cert = trustedCertificateFinder.findTrustedCertificate(trustStore, si.getSID());
         if (cert == null || !si.verify(signerInfoVerifierBuilder.build(cert))) {
           return false;

@@ -46,6 +46,7 @@ class EgkHashImportServiceTest {
   private EgkTransferEntryParser egkTransferEntryParserMock;
   private EgkEntryProcessor egkEntryProcessorMock;
   private BatchFlusherFactory batchFlusherFactoryMock;
+  private CertHashRepository certHashRepositoryMock;
 
   private ImportReportProcessor importReportProcessorMock;
 
@@ -55,7 +56,7 @@ class EgkHashImportServiceTest {
   @BeforeEach
   void setUp() {
     cmsSignatureVerifierMock = mock(CmsSignatureVerifier.class);
-    final CertHashRepository certHashRepositoryMock = mock(CertHashRepository.class);
+    certHashRepositoryMock = mock(CertHashRepository.class);
     egkTransferEntryParserMock = mock(EgkTransferEntryParser.class);
     egkEntryProcessorMock = mock(EgkEntryProcessor.class);
     batchFlusherFactoryMock = mock(BatchFlusherFactory.class);
@@ -113,11 +114,18 @@ class EgkHashImportServiceTest {
     final var path = Paths.get(resource.toURI());
     when(cmsSignatureVerifierMock.isSignatureValid(any(), anyString())).thenReturn(false);
 
-    // when
-    sut.importData(path, SESSION_ID);
+    // when / then
+    assertThatThrownBy(() -> sut.importData(path, SESSION_ID))
+        .isInstanceOf(InvalidCmsSignatureException.class)
+        .hasMessage("CMS signature is missing, invalid or not trusted");
 
-    // then
     verify(cmsSignatureVerifierMock).isSignatureValid(any(), eq(SESSION_ID));
+    verifyNoInteractions(
+        certHashRepositoryMock,
+        egkTransferEntryParserMock,
+        egkEntryProcessorMock,
+        batchFlusherFactoryMock,
+        importReportProcessorMock);
   }
 
   @Test
@@ -130,6 +138,12 @@ class EgkHashImportServiceTest {
     assertThatThrownBy(() -> sut.importData(path, SESSION_ID))
         .isInstanceOf(ImportDataException.class)
         .hasMessageContaining("Error reading file");
+    verifyNoInteractions(
+        certHashRepositoryMock,
+        egkTransferEntryParserMock,
+        egkEntryProcessorMock,
+        batchFlusherFactoryMock,
+        importReportProcessorMock);
   }
 
   @Test
@@ -166,6 +180,12 @@ class EgkHashImportServiceTest {
     assertThatThrownBy(() -> sut.importData(path, SESSION_ID))
         .isInstanceOf(ImportDataException.class)
         .hasMessageContaining("Signature verification failed");
+    verifyNoInteractions(
+        certHashRepositoryMock,
+        egkTransferEntryParserMock,
+        egkEntryProcessorMock,
+        batchFlusherFactoryMock,
+        importReportProcessorMock);
   }
 
   @Test

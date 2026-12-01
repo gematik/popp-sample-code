@@ -29,6 +29,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import de.gematik.poppcommons.api.exceptions.ScenarioException;
@@ -46,6 +47,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class EgkHashValidationServiceTest {
   private X509CertificateParser x509CertificateParserMock;
@@ -59,6 +61,27 @@ class EgkHashValidationServiceTest {
     x509CertificateParserMock = mock(X509CertificateParser.class);
     egkEntryPersistenceServiceMock = mock(EgkEntryPersistenceService.class);
     sut = new EgkHashValidationService(x509CertificateParserMock, egkEntryPersistenceServiceMock);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = CommunicationMode.class,
+      names = {"CONTACT", "CONTACTLESS"})
+  void blockedIndividualHashWinsBeforePairMatchesOrPersistence(final CommunicationMode mode)
+      throws NoSuchAlgorithmException {
+    final var cvc = new byte[] {1, 2};
+    final var aut = new byte[] {3, 4};
+    final var cvcHash = MessageDigest.getInstance("SHA-256").digest(cvc);
+    final var autHash = MessageDigest.getInstance("SHA-256").digest(aut);
+    final var blocked = new EgkEntry(cvcHash, autHash, EgkEntryState.BLOCKED, LocalDateTime.now());
+    when(egkEntryPersistenceServiceMock.findBlockedByCvcOrAutHash(any(), any()))
+        .thenReturn(Optional.of(blocked));
+
+    assertThat(sut.validateAndProcess(cvc, aut, mode, SESSION_ID)).isEqualTo(CheckResult.BLOCKED);
+    verify(egkEntryPersistenceServiceMock).findBlockedByCvcOrAutHash(cvcHash, autHash);
+    verify(egkEntryPersistenceServiceMock, never()).findByCvcAndAutHash(any(), any());
+    verify(egkEntryPersistenceServiceMock, never()).process(any(), anyString());
+    verifyNoInteractions(x509CertificateParserMock);
   }
 
   @Test

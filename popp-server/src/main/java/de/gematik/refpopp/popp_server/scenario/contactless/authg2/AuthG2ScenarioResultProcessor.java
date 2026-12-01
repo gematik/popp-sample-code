@@ -61,7 +61,7 @@ public class AuthG2ScenarioResultProcessor implements ScenarioResultProcessor {
    *
    * @param cvcProcessor creates and validates CVCs from scenario results
    * @param scenarioResultFinder finds relevant scenario result steps
-   * @param x509CertificateProcessor parses and extracts X.509 certificate data
+   * @param x509CertificateProcessor parses, validates, and extracts CH.AUT certificate data
    * @param poppTokenCreator creates the PoPP token
    * @param sessionAccessor provides and stores session data
    * @param egkHashValidationService validates the CVC and AUT certificate pair
@@ -122,8 +122,10 @@ public class AuthG2ScenarioResultProcessor implements ScenarioResultProcessor {
     final var x509ResultStep =
         scenarioResultFinder.find(
             sessionId, scenarioResult.scenarioResultSteps(), StepId.READ_X509);
+    final var x509Data =
+        x509CertificateProcessor.extractCertificateData(sessionId, x509ResultStep.data());
     sessionAccessor.storeAut(sessionId, x509ResultStep.data());
-    return x509CertificateProcessor.extractCertificateData(sessionId, x509ResultStep.data());
+    return x509Data;
   }
 
   private void checkCertificatePair(final String sessionId) {

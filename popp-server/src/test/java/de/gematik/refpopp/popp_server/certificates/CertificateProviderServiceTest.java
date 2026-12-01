@@ -49,7 +49,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 class CertificateProviderServiceTest {
 
   private CertificateProviderService sut;
-  private X509CertificateParser x509CertificateParserMock;
   private CvCertificateParser cvCertificateParserMock;
   private ConfiguredTrustedChannelIdentityValidator configuredTrustedChannelIdentityValidatorMock;
   private KeyStoreService keyStoreServiceMock;
@@ -57,7 +56,6 @@ class CertificateProviderServiceTest {
 
   @BeforeEach
   void setUp() {
-    x509CertificateParserMock = mock(X509CertificateParser.class);
     cvCertificateParserMock = mock(CvCertificateParser.class);
     configuredTrustedChannelIdentityValidatorMock =
         mock(ConfiguredTrustedChannelIdentityValidator.class);
@@ -65,7 +63,6 @@ class CertificateProviderServiceTest {
     resourceLoaderMock = mock(ResourceLoader.class);
     sut =
         new CertificateProviderService(
-            x509CertificateParserMock,
             cvCertificateParserMock,
             configuredTrustedChannelIdentityValidatorMock,
             keyStoreServiceMock,
@@ -76,8 +73,6 @@ class CertificateProviderServiceTest {
   void loadCertificatesThrowsExceptionWhenCreatingTempFolder() throws IOException {
     // given
     ReflectionTestUtils.setField(sut, "identitiesLocation", "identitiesLocation");
-    ReflectionTestUtils.setField(
-        sut, "rootCertificateResource", new ClassPathResource("rootCertificatePath"));
     ReflectionTestUtils.setField(
         sut, "cvcSubCertificateResource", new ClassPathResource("cvcSubCertificatePath"));
     ReflectionTestUtils.setField(
@@ -115,8 +110,6 @@ class CertificateProviderServiceTest {
     // given
     ReflectionTestUtils.setField(sut, "identitiesLocation", "identitiesLocation");
     ReflectionTestUtils.setField(
-        sut, "rootCertificateResource", new ClassPathResource("rootCertificatePath"));
-    ReflectionTestUtils.setField(
         sut, "cvcSubCertificateResource", new ClassPathResource("cvcSubCertificatePath"));
     ReflectionTestUtils.setField(
         sut,
@@ -155,7 +148,6 @@ class CertificateProviderServiceTest {
       // then
       cvcDirectoryLoaderMock.verify(
           () -> CvcDirectory.load(any(Path.class), eq(cvCertificateParserMock)));
-      verify(x509CertificateParserMock).parse(new ClassPathResource("rootCertificatePath"));
       verify(configuredTrustedChannelIdentityValidatorMock)
           .validate(
               eq(cvcSubCertificateMock),
@@ -172,8 +164,6 @@ class CertificateProviderServiceTest {
   void loadCertificatesResolvesIdentitiesPathFromFileSystem() throws IOException {
     // given
     ReflectionTestUtils.setField(sut, "identitiesLocation", "identitiesLocation");
-    ReflectionTestUtils.setField(
-        sut, "rootCertificateResource", new ClassPathResource("rootCertificatePath"));
     ReflectionTestUtils.setField(
         sut, "cvcSubCertificateResource", new ClassPathResource("cvcSubCertificatePath"));
     ReflectionTestUtils.setField(
@@ -211,7 +201,6 @@ class CertificateProviderServiceTest {
       // then
       cvcDirectoryLoaderMock.verify(
           () -> CvcDirectory.load(any(Path.class), eq(cvCertificateParserMock)));
-      verify(x509CertificateParserMock).parse(new ClassPathResource("rootCertificatePath"));
       verify(configuredTrustedChannelIdentityValidatorMock)
           .validate(
               eq(cvcSubCertificateMock),
@@ -228,8 +217,6 @@ class CertificateProviderServiceTest {
   void loadCertificatesThrowsExceptionWhenParsingCvcSubCertificateFails() {
     // given
     ReflectionTestUtils.setField(sut, "identitiesLocation", "identitiesLocation");
-    ReflectionTestUtils.setField(
-        sut, "rootCertificateResource", new ClassPathResource("rootCertificatePath"));
     ReflectionTestUtils.setField(
         sut, "cvcSubCertificateResource", new ClassPathResource("cvcSubCertificatePath"));
     ReflectionTestUtils.setField(
@@ -268,8 +255,6 @@ class CertificateProviderServiceTest {
   void loadCertificatesThrowsExceptionWhenParsingCvcEndEntityCertificateFails() {
     // given
     ReflectionTestUtils.setField(sut, "identitiesLocation", "identitiesLocation");
-    ReflectionTestUtils.setField(
-        sut, "rootCertificateResource", new ClassPathResource("rootCertificatePath"));
     ReflectionTestUtils.setField(
         sut, "cvcSubCertificateResource", new ClassPathResource("cvcSubCertificatePath"));
     ReflectionTestUtils.setField(
@@ -311,8 +296,6 @@ class CertificateProviderServiceTest {
   void loadCertificatesThrowsExceptionWhenReadingPrivateKeyFails() throws IOException {
     // given
     ReflectionTestUtils.setField(sut, "identitiesLocation", "identitiesLocation");
-    ReflectionTestUtils.setField(
-        sut, "rootCertificateResource", new ClassPathResource("rootCertificatePath"));
     ReflectionTestUtils.setField(
         sut, "cvcSubCertificateResource", new ClassPathResource("cvcSubCertificatePath"));
     ReflectionTestUtils.setField(
@@ -393,8 +376,6 @@ class CertificateProviderServiceTest {
   void loadCertificatesThrowsExceptionWhenGettingUrlThrowsUriSyntaxException() throws Exception {
     // given
     ReflectionTestUtils.setField(sut, "identitiesLocation", "identitiesLocation");
-    ReflectionTestUtils.setField(
-        sut, "rootCertificateResource", new ClassPathResource("rootCertificatePath"));
     ReflectionTestUtils.setField(
         sut, "cvcSubCertificateResource", new ClassPathResource("cvcSubCertificatePath"));
     ReflectionTestUtils.setField(

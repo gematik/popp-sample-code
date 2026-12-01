@@ -22,8 +22,8 @@ package de.gematik.refpopp.popp_server.scenario.common.card;
 
 import de.gematik.refpopp.popp_server.scenario.common.provider.AbstractCardScenarios.StepDefinition;
 import de.gematik.refpopp.popp_server.scenario.common.provider.CommunicationMode;
+import de.gematik.refpopp.popp_server.scenario.common.provider.StepId;
 import de.gematik.refpopp.popp_server.sessionmanagement.SessionAccessor;
-import de.gematik.refpopp.popp_server.sessionmanagement.SessionContainer.SessionStorageKey;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
 
@@ -31,8 +31,8 @@ import org.springframework.stereotype.Component;
  * Resolves scenario step definitions to their concrete hexadecimal APDU commands.
  *
  * <p>The resolver selects the corresponding {@link CardApduFactory} command and supplies
- * session-specific data such as the communication mode, CVC, nonce, and step command data where
- * required.
+ * session-specific data such as the communication mode, ELC public key, nonce, and step command
+ * data where required.
  */
 @Component
 public class ScenarioStepCommandResolver {
@@ -63,9 +63,12 @@ public class ScenarioStepCommandResolver {
               ? cardApduFactory.selectPrivateKeyForContactless()
               : cardApduFactory.selectPrivateKeyForTrustedChannel();
       case MUTUAL_AUTHENTICATION_STEP_2 ->
-          cardApduFactory.generalAuthenticateElcStep2(getRequiredCvc(sessionId));
-      case SELECT_DF_ESIGN -> cardApduFactory.selectDfEsign();
-      case READ_EF_C_CH_AUT_E256, READ_X509 -> cardApduFactory.readEfCChAutE256();
+          cardApduFactory.generalAuthenticateElcStep2(
+              sessionAccessor.getElcSessionContext(sessionId).serverEphemeralPublicKey());
+      case SELECT_DF_ESIGN ->
+          protectContactCommand(sessionId, stepId, cardApduFactory.selectDfEsign());
+      case READ_EF_C_CH_AUT_E256, READ_X509 ->
+          protectContactCommand(sessionId, stepId, cardApduFactory.readEfCChAutE256());
       case INTERNAL_AUTHENTICATION ->
           cardApduFactory.internalAuthenticate(sessionAccessor.getNonce(sessionId));
       case MUTUAL_AUTHENTICATION_STEP_1 ->
@@ -76,18 +79,20 @@ public class ScenarioStepCommandResolver {
     };
   }
 
+  private String protectContactCommand(
+      final String sessionId, final StepId stepId, final String command) {
+    if (getCommunicationMode(sessionId) == CommunicationMode.CONTACTLESS) {
+      return command;
+    }
+    return sessionAccessor.getElcSessionContext(sessionId).protectCommand(stepId, command);
+  }
+
   private byte[] requiredCommandData(final StepDefinition step) {
     final var commandData = step.commandData();
     if (commandData == null || commandData.length == 0) {
       throw new IllegalStateException("No command data found for step " + step.stepId().value());
     }
     return commandData;
-  }
-
-  private byte[] getRequiredCvc(final String sessionId) {
-    return sessionAccessor
-        .retrieveSessionData(sessionId, SessionStorageKey.CVC, byte[].class)
-        .orElseThrow(() -> new IllegalStateException("No CVC found for ELC step 2"));
   }
 
   private CommunicationMode getCommunicationMode(final String sessionId) {

@@ -34,6 +34,8 @@ import java.security.PublicKey;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.text.ParseException;
+import java.time.Duration;
+import java.time.Instant;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Service;
@@ -48,6 +50,8 @@ import org.springframework.stereotype.Service;
 @Service
 @Slf4j
 public class PoppTokenVerificationService {
+
+  private static final Duration SIGNED_JWKS_MAX_AGE = Duration.ofHours(24);
 
   private final EntityStatementClient entityStatementClient;
 
@@ -116,6 +120,25 @@ public class PoppTokenVerificationService {
     }
   }
 
+  // A_26449-01: JWKS information older than 24 hours must not be used. A JWKS without exp is
+  // rejected regardless of the server version.
+  private void verifySignedJwksNotExpired(JWTClaimsSet signedJwksClaims) {
+    var now = Instant.now();
+    var exp = signedJwksClaims.getExpirationTime();
+    if (exp == null) {
+      throw new PoppTokenValidationException(
+          ErrorCode.TOKEN_MALFORMED, "signed JWKS is missing exp claim");
+    }
+    if (!exp.toInstant().isAfter(now)) {
+      throw new PoppTokenValidationException(ErrorCode.TOKEN_EXPIRED, "signed JWKS is expired");
+    }
+    var iat = signedJwksClaims.getIssueTime();
+    if (iat != null && iat.toInstant().plus(SIGNED_JWKS_MAX_AGE).isBefore(now)) {
+      throw new PoppTokenValidationException(
+          ErrorCode.TOKEN_EXPIRED, "signed JWKS is older than 24 hours");
+    }
+  }
+
   public JWTClaimsSet verify(
       String signedJwksJwt, PublicKey entitySigningPublicKey, String poppToken) {
     try {
@@ -135,6 +158,8 @@ public class PoppTokenVerificationService {
         throw new PoppTokenValidationException(
             ErrorCode.TOKEN_MALFORMED, "unexpected signed JWKS typ");
       }
+
+      verifySignedJwksNotExpired(signedJwks.getJWTClaimsSet());
 
       var jwksJson = signedJwks.getPayload().toString();
       var jwkSet = JWKSet.parse(jwksJson);
