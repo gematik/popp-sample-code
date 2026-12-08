@@ -5,6 +5,16 @@
 ### Known Issues
 - Standard-Kartenleser with Docker is not supported
 
+## Release 2.12.0
+
+### changed
+- Updated the ZETA PEP image (`ngx_pep`) from 1.3.6 to 2.0.1 and the ZETA PDP image (`keycloak-zeta`)
+  from 1.3.5 to 2.0.2 in the standalone Docker Compose configuration.
+- Configured the ZETA PDP to use read-only PKCS#12 truststores containing only public Apple App Attest
+  and Google Key Attestation root certificates. Client attestation remains enabled.
+- Bundled a snapshot of the Google certificate status list at `docker/zeta/attestation/google-certificate-status.json`.
+  Docker Compose mounts it read-only, so no separate download is needed to start the stack.
+
 ## Release 2.11.0
 
 ### fixed
@@ -20,6 +30,10 @@
 ### acknowledgements
 - Thanks to Lubin Leclanche (Leclanche Web, France) for responsibly reporting the vulnerability
   addressed by the CH.AUT validation and Secure Messaging changes above.
+
+### added
+- Added opt-in REST endpoint `PUT /connector/configuration` (`POPP_CLIENT_CONNECTOR_CONFIGURATION_ENABLED=true`)
+  to switch the Konnektor configuration at runtime without restarting the PoPP-Client container.
 
 ### changed
 - Updated the ZETA PEP image (`ngx_pep`) from 1.3.4 to 1.3.6.

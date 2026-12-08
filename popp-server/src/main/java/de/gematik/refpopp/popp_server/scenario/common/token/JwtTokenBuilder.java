@@ -20,28 +20,32 @@
 
 package de.gematik.refpopp.popp_server.scenario.common.token;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.Jwts.SIG;
-import io.jsonwebtoken.io.Serializer;
 import java.security.interfaces.ECPrivateKey;
 import java.util.Map;
+import org.jose4j.jws.AlgorithmIdentifiers;
+import org.jose4j.jws.JsonWebSignature;
+import org.jose4j.lang.JoseException;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 @Component
 class JwtTokenBuilder {
-  private final Serializer<Map<String, ?>> jsonSerializer = new ToolsJacksonSerializer();
+  private final ObjectMapper objectMapper = new ObjectMapper();
 
   String buildJwtToken(
       final Map<String, Object> headers,
       final Map<String, Object> claims,
       final ECPrivateKey privateKey) {
-    return Jwts.builder()
-        .header()
-        .add(headers)
-        .and()
-        .claims(claims)
-        .json(jsonSerializer)
-        .signWith(privateKey, SIG.ES256)
-        .compact();
+    try {
+      final var jws = new JsonWebSignature();
+      headers.forEach(jws.getHeaders()::setObjectHeaderValue);
+      jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.ECDSA_USING_P256_CURVE_AND_SHA256);
+      jws.setPayloadBytes(objectMapper.writeValueAsBytes(claims));
+      jws.setKey(privateKey);
+      return jws.getCompactSerialization();
+    } catch (final JacksonException | JoseException e) {
+      throw new IllegalStateException("Could not create signed JWT", e);
+    }
   }
 }
