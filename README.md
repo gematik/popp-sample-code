@@ -292,6 +292,13 @@ The environment variable `CONNECTOR_LOG_WS` overrides `connector.log-ws`. When s
 `false` if the property is not configured; the `dev` and `dev-local` profiles explicitly set it to `true`.
 Set `CONNECTOR_LOG_WS=false` to override these profiles and disable this logging behavior.
 
+**Switching the Konnektor at runtime**
+
+With `POPP_CLIENT_CONNECTOR_CONFIGURATION_ENABLED=true`, `PUT /connector/configuration` with a JSON map of
+`connector.*` properties (e.g. `{"connector.end-point-url": "https://konnektor:443"}`, `{}` = startup configuration)
+restarts the Spring context in-process without state of the previous Konnektor. Poll `GET /connector/configuration`
+until `status` is `ACTIVE` or `FAILED`.
+
 **Supported Konnektor functions**
 
 - `StartCardSession` - see [StardCardSession in gemSpec_Kon](https://gemspec.gematik.de/docs/gemSpec/gemSpec_Kon/latest/#4.1.5.5.7)
