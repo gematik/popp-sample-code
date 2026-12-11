@@ -5,6 +5,16 @@
 ### Known Issues
 - Standard-Kartenleser with Docker is not supported
 
+
+## Release 2.12.1
+
+### added
+- Added `POST /token/deliveries` and Swagger UI support in the PoPP client for retrieving PoPP tokens after online check-ins.
+
+### changed
+- Limited pending online check-ins to 100 per KVNR across all Telematik-IDs (A_30143). New records at the limit return HTTP 429.
+- Updated the ZETA JVM SDK from 2.0.4 to 2.0.10.
+
 ## Release 2.12.0
 
 ### changed

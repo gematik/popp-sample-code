@@ -21,6 +21,7 @@
 package de.gematik.refpopp.popp_server.controller;
 
 import de.gematik.refpopp.popp_server.tokengeneration.InvalidMobileCheckInRequestException;
+import de.gematik.refpopp.popp_server.tokengeneration.PendingCheckInLimitReachedException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -51,6 +52,12 @@ public class MobileCheckInExceptionHandler {
   public ResponseEntity<ErrorResponse> handleMissingHeader(MissingRequestHeaderException ex) {
     return error(
         HttpStatus.BAD_REQUEST, MALFORMED_REQUEST, "Missing " + ex.getHeaderName() + " header");
+  }
+
+  @ExceptionHandler(PendingCheckInLimitReachedException.class)
+  public ResponseEntity<ErrorResponse> handlePendingLimitReached(
+      final PendingCheckInLimitReachedException ex) {
+    return error(HttpStatus.TOO_MANY_REQUESTS, "pendingCheckInLimitReached", ex.getMessage());
   }
 
   @ExceptionHandler(RuntimeException.class)

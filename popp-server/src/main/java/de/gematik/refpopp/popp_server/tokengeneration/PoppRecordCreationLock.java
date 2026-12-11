@@ -23,16 +23,13 @@ package de.gematik.refpopp.popp_server.tokengeneration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** Serializes concurrent record creation for the same patient and actor within a transaction. */
+/** Serializes concurrent record creation for the same insured person within a transaction. */
 @Component
 public class PoppRecordCreationLock {
 
   private static final String LOCK_QUERY =
       """
-      SELECT pg_advisory_xact_lock(
-          hashtext(?),
-          hashtext(?)
-      )
+      SELECT pg_advisory_xact_lock(hashtextextended('popp-check-in:' || ?, 0))
       """;
 
   private final JdbcTemplate jdbcTemplate;
@@ -42,18 +39,12 @@ public class PoppRecordCreationLock {
   }
 
   /**
-   * Acquires a PostgreSQL transaction-level advisory lock for a patient and actor combination.
+   * Acquires a PostgreSQL transaction-level advisory lock for the KVNR across all actors.
    *
    * @param patientId the insured person's identifier
-   * @param actorId the actor's Telematik ID
    */
-  public void acquire(final String patientId, final String actorId) {
+  public void acquire(final String patientId) {
     jdbcTemplate.query(
-        LOCK_QUERY,
-        statement -> {
-          statement.setString(1, patientId);
-          statement.setString(2, actorId);
-        },
-        resultSet -> null);
+        LOCK_QUERY, statement -> statement.setString(1, patientId), resultSet -> null);
   }
 }

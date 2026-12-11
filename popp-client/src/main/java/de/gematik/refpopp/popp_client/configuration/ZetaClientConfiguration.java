@@ -33,6 +33,7 @@ import de.gematik.zeta.sdk.authentication.AuthConfig;
 import de.gematik.zeta.sdk.authentication.SubjectTokenProvider;
 import de.gematik.zeta.sdk.authentication.smb.SmbTokenProvider;
 import de.gematik.zeta.sdk.authentication.smcb.CustomSmcbTokenProvider;
+import de.gematik.zeta.sdk.network.http.client.ZetaHttpClient;
 import de.gematik.zeta.sdk.network.http.client.ZetaHttpClientBuilder;
 import de.gematik.zeta.sdk.storage.InMemoryStorage;
 import de.gematik.zeta.sdk.storage.StorageConfig;
@@ -42,9 +43,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -66,6 +69,8 @@ public class ZetaClientConfiguration {
   static final String PLATFORM_PRODUCT_VERSION = "latest";
   public static final String ZETA_SDK_CLIENT_P12 = "zetaSdkClientP12";
   public static final String ZETA_SDK_CLIENT_CONNECTOR = "zetaSdkClientConnector";
+  public static final String ZETA_HTTP_CLIENT_P12 = "zetaHttpClientP12";
+  public static final String ZETA_HTTP_CLIENT_CONNECTOR = "zetaHttpClientConnector";
 
   private final CustomConnectorApiZeta customConnectorApiZeta;
 
@@ -91,6 +96,25 @@ public class ZetaClientConfiguration {
       @Value("${popp-server.url}") URI serverUri, ZetaConfigProperties zetaConfigProperties) {
 
     return createZetaSdkClient(serverUri, zetaConfigProperties, getTokenProviderForConnector());
+  }
+
+  @Bean(ZETA_HTTP_CLIENT_P12)
+  ZetaHttpClient zetaHttpClientP12(@Qualifier(ZETA_SDK_CLIENT_P12) ZetaSdkClient zetaSdkClient) {
+    return createTokenDeliveryHttpClient(zetaSdkClient);
+  }
+
+  @Bean(ZETA_HTTP_CLIENT_CONNECTOR)
+  ZetaHttpClient zetaHttpClientConnector(
+      @Qualifier(ZETA_SDK_CLIENT_CONNECTOR) ZetaSdkClient zetaSdkClient) {
+    return createTokenDeliveryHttpClient(zetaSdkClient);
+  }
+
+  private static ZetaHttpClient createTokenDeliveryHttpClient(ZetaSdkClient zetaSdkClient) {
+    return zetaSdkClient.httpClient(
+        builder -> {
+          builder.logging(LogLevel.NONE);
+          return Unit.INSTANCE;
+        });
   }
 
   private ZetaSdkClient createZetaSdkClient(

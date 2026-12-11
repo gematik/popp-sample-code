@@ -82,6 +82,10 @@ public class MobileCheckInController {
       description = "Resource not found",
       content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
   @ApiResponse(
+      responseCode = "429",
+      description = "Pending check-in limit per insured person reached",
+      content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+  @ApiResponse(
       responseCode = "500",
       description = "Internal error",
       content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

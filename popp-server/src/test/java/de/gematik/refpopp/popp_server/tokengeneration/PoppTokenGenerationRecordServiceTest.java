@@ -69,6 +69,9 @@ class PoppTokenGenerationRecordServiceTest {
     when(poppRecordRepositoryMock.findMessage(
             "A123456789", "actor-id", PoppTokenGenerationStatus.PENDING))
         .thenReturn(Optional.empty());
+    when(poppRecordRepositoryMock.countByPatientIdAndStatus(
+            "A123456789", PoppTokenGenerationStatus.PENDING))
+        .thenReturn(99L);
     when(messageRepositoryMock.save(any(PoppMessageRecord.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
     when(poppRecordRepositoryMock.save(any(PoppTokenGenerationRecord.class)))
@@ -81,9 +84,16 @@ class PoppTokenGenerationRecordServiceTest {
 
     final var messageCaptor = ArgumentCaptor.forClass(PoppMessageRecord.class);
     final var poppRecordCaptor = ArgumentCaptor.forClass(PoppTokenGenerationRecord.class);
-    verify(messageRepositoryMock).save(messageCaptor.capture());
-    verify(poppRecordRepositoryMock).save(poppRecordCaptor.capture());
-    verify(creationLockMock).acquire("A123456789", "actor-id");
+    final var order = inOrder(creationLockMock, messageRepositoryMock, poppRecordRepositoryMock);
+    order.verify(creationLockMock).acquire("A123456789");
+    order
+        .verify(poppRecordRepositoryMock)
+        .findMessage("A123456789", "actor-id", PoppTokenGenerationStatus.PENDING);
+    order
+        .verify(poppRecordRepositoryMock)
+        .countByPatientIdAndStatus("A123456789", PoppTokenGenerationStatus.PENDING);
+    order.verify(messageRepositoryMock).save(messageCaptor.capture());
+    order.verify(poppRecordRepositoryMock).save(poppRecordCaptor.capture());
     final var message = messageCaptor.getValue();
     final var poppRecord = poppRecordCaptor.getValue();
     assertThat(result.message()).isSameAs(message);
@@ -110,8 +120,21 @@ class PoppTokenGenerationRecordServiceTest {
     assertThat(result.message()).isSameAs(existingMessage);
     assertThat(result.message().getClientId()).isEqualTo("client-id");
     assertThat(result.created()).isFalse();
-    verify(creationLockMock).acquire("A123456789", "actor-id");
+    verify(creationLockMock).acquire("A123456789");
+    verify(poppRecordRepositoryMock, never()).countByPatientIdAndStatus(any(), any());
     verify(messageRepositoryMock, never()).save(any());
+    verify(poppRecordRepositoryMock, never()).save(any());
+  }
+
+  @Test
+  void rejectsNewCheckInAtLimitWithoutPersistingRecords() {
+    when(poppRecordRepositoryMock.countByPatientIdAndStatus(
+            "A123456789", PoppTokenGenerationStatus.PENDING))
+        .thenReturn(100L);
+
+    assertThatThrownBy(() -> sut.create("A123456789", "123456789", "actor-id", null, "client-id"))
+        .isInstanceOf(PendingCheckInLimitReachedException.class);
+    verifyNoInteractions(messageRepositoryMock);
     verify(poppRecordRepositoryMock, never()).save(any());
   }
 
