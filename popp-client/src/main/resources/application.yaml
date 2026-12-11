@@ -15,6 +15,11 @@ springdoc:
 
 popp-server:
   url: wss://popp.dev.poppservice.de:443/popp/practitioner/api/v1/token-generation-ehc
+  token-delivery-path: /popp/practitioner/api/v1/token-deliveries
+
+popp-client:
+  online-check-in:
+    max-batches: 100
 
 connector:
   end-point-url: ${CONNECTOR_END_POINT_URL:http://ti-konnektor/cardservice}

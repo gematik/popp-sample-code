@@ -97,6 +97,8 @@ CREATE TABLE popp_token_generation_records (
 
 -- changeSet poppserver:10
 CREATE INDEX idx_popp_message_records_expires_at ON popp_message_records (expires_at);
+CREATE INDEX idx_popp_token_generation_patient_actor
+    ON popp_token_generation_records (patient_id, actor_id);
 
 -- changeSet poppserver:11
 INSERT INTO popp_message_records (id, client_id, created_at, expires_at)

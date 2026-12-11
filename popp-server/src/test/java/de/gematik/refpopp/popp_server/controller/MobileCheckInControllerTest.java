@@ -35,6 +35,7 @@ import de.gematik.refpopp.popp_server.security.ZetaClientData;
 import de.gematik.refpopp.popp_server.security.ZetaClientDataInterceptor;
 import de.gematik.refpopp.popp_server.security.ZetaClientDataResolver;
 import de.gematik.refpopp.popp_server.tokengeneration.MobileCheckInRequestValidator;
+import de.gematik.refpopp.popp_server.tokengeneration.PendingCheckInLimitReachedException;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppRecordCreationResult;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordService;
 import java.time.Instant;
@@ -95,6 +96,22 @@ class MobileCheckInControllerTest {
         .andExpect(jsonPath("$.poppStatusRecordId").value(message.getId().toString()));
 
     verify(recordService).create("L123456789", "123456789", ACTOR, null, "guard-client");
+  }
+
+  @Test
+  void returns429WhenPendingCheckInLimitIsReached() throws Exception {
+    when(recordService.create("L123456789", "123456789", ACTOR, "Arbeitsplatz 1", "guard-client"))
+        .thenThrow(new PendingCheckInLimitReachedException(100));
+
+    mockMvc
+        .perform(request().content(BODY))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.errorCode").value("pendingCheckInLimitReached"))
+        .andExpect(
+            jsonPath("$.errorDetail")
+                .value("The limit of 100 pending check-ins per insured person has been reached"))
+        .andExpect(jsonPath("$.poppStatusRecordId").doesNotExist());
   }
 
   @Test

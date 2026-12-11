@@ -603,7 +603,7 @@ is already included.
 #### 1b. Start the PoPP-Client via Docker
 
 ```bash
-docker run --rm -p 8081:8081 -p 9001:9001 \
+docker run --rm -p 127.0.0.1:8081:8081 -p 9001:9001 \
   -v "$PWD/docker/zeta/smcb-private/smcb_private.p12:/app/smcb_private.p12:ro" \
   -e ZETA_AUTHENTICATION_SMB_KEYFILE=/app/smcb_private.p12 \
   local/popp/popp-client:latest
@@ -726,6 +726,11 @@ the current status and the message record's UUID:
 }
 ```
 
+A_30143 limits each KVNR to 100 records in `pending` status across all Telematik-IDs.
+At the limit, a request that would create a new record returns `429 Too Many Requests`
+with `errorCode: "pendingCheckInLimitReached"`. Reusing an existing `pending` record
+still returns `200 OK`. Records in `success` or `canceled` do not count toward the limit.
+
 Missing or invalid request data returns `400` with `errorCode: "malformedRequest"`;
 server failures return `500` with `errorCode: "internalError"`. The created record can
 subsequently be used by the [token-delivery endpoint](#retrieve-popp-tokens-after-an-online-check-in).
@@ -739,6 +744,46 @@ endpoint above, this endpoint does not initiate communication with an eGK.
 ```text
 POST http://localhost:8443/popp/practitioner/api/v1/token-deliveries
 ```
+
+In `popp-client`, `OnlineCheckInTokenClient.retrieveBatch(...)` performs a single authenticated
+request via the ZETA SDK. It uses HTTPS on the same ZETA Guard host and port as `popp-server.url`.
+The REST path is configured in `popp-server.token-delivery-path` and defaults to the path above.
+The client supports the configured connector/SMC-B or P12/SM-B credentials. Supply the Telematik-ID of
+those credentials in the request. A successful empty batch is returned as an empty token list;
+non-200 responses are reported with their HTTP status. The caller decides whether to request
+another batch when `hasMore()` is true.
+
+### Retrieve tokens through the PoPP-Client
+
+The reference client's HTTP endpoint is always registered and does not authenticate its callers.
+Do not expose it to untrusted networks. Use loopback when both processes run on the same host
+(the local Docker example publishes port 8081 on loopback), or use an authenticated HTTPS proxy
+that restricts access to the trusted primary system.
+
+To run the request from the [PoPP-Client Swagger UI](http://localhost:8081/swagger-ui.html),
+open **Online check-in → POST /token/deliveries → Try it out**. Enter `primary-system/1.0`
+as `x-useragent`, select `P12` or `CONNECTOR`, and enter the Telematik-ID matching those
+credentials. The request example uses the bundled P12 test identity. Click **Execute** to
+retrieve tokens; this is a real request and marks any successfully delivered tokens as delivered.
+
+Call `POST /token/deliveries?authentication=CONNECTOR` (or `authentication=P12`) on the PoPP-Client
+with `Content-Type: application/json`, `x-useragent` and the JSON request described below. Do not
+send `ZETA-User-Info`; the client authenticates separately to ZETA Guard with the selected credentials.
+`limit` applies per upstream request. The client follows `hasmore` and returns one JSON response:
+
+- `200`: `{"popptokens":[...]}`. The list can be empty; each item includes the token, its
+  `poppStatusRecordId` and the `workplaceId` when provided.
+- `502`: `{"popptokens":[...],"error":{"code":"upstreamHttpError","upstreamStatus":404}}` for an
+  upstream HTTP error. Process any tokens in this response even though retrieval was incomplete.
+  For other failures the response includes an error code without `upstreamStatus`.
+
+Token responses are marked `Cache-Control: no-store`. The client stops on the first failed batch
+without retrying it. It also returns the collected tokens with an error if a batch reports more
+tokens without making progress (`batchWithoutProgress`), or if more tokens remain after
+`popp-client.online-check-in.max-batches` (default: 100; `batchLimitReached`). This does not make
+delivery recoverable if the primary system never receives the aggregate response.
+
+### Call the PoPP-Server endpoint directly
 
 Send a JSON request body with `Content-Type: application/json` and the required `x-useragent`
 header. The header identifies the client software in the format `<client ID>/<version>`.

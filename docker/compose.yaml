@@ -11,7 +11,7 @@ services:
     networks:
       - popp-network
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
       - "9001:9001"
     volumes:
       - ./zeta/smcb-private/smcb_private.p12:/app/smcb_private.p12:ro

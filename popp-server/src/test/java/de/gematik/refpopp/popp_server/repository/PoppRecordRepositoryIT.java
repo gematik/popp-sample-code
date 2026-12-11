@@ -21,11 +21,13 @@
 package de.gematik.refpopp.popp_server.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.gematik.refpopp.popp_server.model.PoppMessageRecord;
 import de.gematik.refpopp.popp_server.model.PoppTokenGenerationRecord;
 import de.gematik.refpopp.popp_server.model.PoppTokenGenerationStatus;
 import de.gematik.refpopp.popp_server.scenario.BaseIntegrationTest;
+import de.gematik.refpopp.popp_server.tokengeneration.PendingCheckInLimitReachedException;
 import de.gematik.refpopp.popp_server.tokengeneration.PendingTokenDeliveryLookupService;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppRecordCreationResult;
 import de.gematik.refpopp.popp_server.tokengeneration.PoppTokenGenerationRecordService;
@@ -45,7 +47,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class PoppRecordRepositoryIT extends BaseIntegrationTest {
 
@@ -54,6 +58,7 @@ class PoppRecordRepositoryIT extends BaseIntegrationTest {
   @Autowired private PoppTokenGenerationRecordService service;
   @Autowired private PendingTokenDeliveryLookupService lookupService;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   private final Set<UUID> createdIds = ConcurrentHashMap.newKeySet();
 
@@ -135,13 +140,22 @@ class PoppRecordRepositoryIT extends BaseIntegrationTest {
       String workplaceId,
       Instant createdAt,
       PoppTokenGenerationStatus status) {
+    return persistRecord(id, "A123456780", actorId, workplaceId, createdAt, status);
+  }
+
+  private UUID persistRecord(
+      UUID id,
+      String patientId,
+      String actorId,
+      String workplaceId,
+      Instant createdAt,
+      PoppTokenGenerationStatus status) {
     createdIds.add(id);
     final var message = new PoppMessageRecord(id, "client-id", createdAt);
     message.setStatus(status);
     messageRepository.saveAndFlush(message);
     poppRecordRepository.saveAndFlush(
-        new PoppTokenGenerationRecord(
-            id, "A123456780", "123456789", actorId, workplaceId, createdAt));
+        new PoppTokenGenerationRecord(id, patientId, "123456789", actorId, workplaceId, createdAt));
     return id;
   }
 
@@ -179,6 +193,18 @@ class PoppRecordRepositoryIT extends BaseIntegrationTest {
     assertThat(column)
         .containsEntry("data_type", "text")
         .containsEntry("character_maximum_length", null);
+  }
+
+  @Test
+  void createsIndexForPatientAndActor() {
+    assertThat(
+            jdbc.queryForList(
+                "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema()"
+                    + " AND indexname = 'idx_popp_token_generation_patient_actor'",
+                String.class))
+        .singleElement()
+        .asString()
+        .endsWith("(patient_id, actor_id)");
   }
 
   @Test
@@ -260,6 +286,115 @@ class PoppRecordRepositoryIT extends BaseIntegrationTest {
       executor.shutdownNow();
       assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
     }
+  }
+
+  @Test
+  void capsPendingRecordsPerPatientAndReleasesCapacityAfterDelivery() {
+    final var patientId = "A123456785";
+    final var now = Instant.now();
+    persistRecord(
+        UUID.randomUUID(),
+        patientId,
+        "success-actor",
+        null,
+        now,
+        PoppTokenGenerationStatus.SUCCESS);
+    persistRecord(
+        UUID.randomUUID(),
+        patientId,
+        "canceled-actor",
+        null,
+        now,
+        PoppTokenGenerationStatus.CANCELED);
+    for (var index = 0; index < 99; index++) {
+      createRecord(patientId, "actor-" + index, null, "client-a");
+    }
+
+    final var last = createRecord(patientId, "actor-99", null, "client-a");
+    assertThat(last.created()).isTrue();
+    assertThat(
+            poppRecordRepository.countByPatientIdAndStatus(
+                patientId, PoppTokenGenerationStatus.PENDING))
+        .isEqualTo(100);
+
+    final var reused = createRecord(patientId, "actor-99", "other-workplace", "client-b");
+    assertThat(reused.created()).isFalse();
+    assertThat(reused.message().getId()).isEqualTo(last.message().getId());
+    assertThatThrownBy(() -> service.create(patientId, "987654321", "new-actor", null, "client-b"))
+        .isInstanceOf(PendingCheckInLimitReachedException.class);
+    assertThat(createRecord("A123456786", "new-actor", null, "client-b").created()).isTrue();
+
+    service.markTokenDelivered(last.message().getId());
+    assertThat(createRecord(patientId, "new-actor", null, "client-b").created()).isTrue();
+    assertThat(
+            poppRecordRepository.countByPatientIdAndStatus(
+                patientId, PoppTokenGenerationStatus.PENDING))
+        .isEqualTo(100);
+  }
+
+  @Test
+  void concurrentCreatesForDifferentActorsCannotExceedPatientLimit() throws Exception {
+    final var patientId = "A123456787";
+    for (var index = 0; index < 99; index++) {
+      createRecord(patientId, "actor-" + index, null, "client-id");
+    }
+    final var ready = new CountDownLatch(4);
+    final var start = new CountDownLatch(1);
+    final var executor = Executors.newFixedThreadPool(4);
+    try {
+      final var futures = new ArrayList<Future<Boolean>>();
+      for (var request = 0; request < 4; request++) {
+        final var actor = "concurrent-actor-" + request;
+        futures.add(
+            executor.submit(
+                () -> {
+                  ready.countDown();
+                  start.await();
+                  try {
+                    return createRecord(patientId, actor, null, "client-id").created();
+                  } catch (PendingCheckInLimitReachedException ex) {
+                    return false;
+                  }
+                }));
+      }
+      assertThat(ready.await(15, TimeUnit.SECONDS)).isTrue();
+      start.countDown();
+
+      final var results = new ArrayList<Boolean>();
+      for (final var future : futures) {
+        results.add(future.get(15, TimeUnit.SECONDS));
+      }
+      assertThat(results).containsExactlyInAnyOrder(true, false, false, false);
+      assertThat(
+              poppRecordRepository.countByPatientIdAndStatus(
+                  patientId, PoppTokenGenerationStatus.PENDING))
+          .isEqualTo(100);
+    } finally {
+      executor.shutdownNow();
+      assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+    }
+  }
+
+  @Test
+  void writingPushMetadataDoesNotRestorePendingAfterConcurrentDelivery() {
+    final var messageId =
+        createRecord("A123456788", "push-actor", null, "client-id").message().getId();
+    final var deliveryTransaction = new TransactionTemplate(transactionManager);
+    deliveryTransaction.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              assertThat(messageRepository.findById(messageId).orElseThrow().getStatus())
+                  .isEqualTo(PoppTokenGenerationStatus.PENDING);
+              deliveryTransaction.executeWithoutResult(
+                  ignored -> service.markTokenDelivered(messageId));
+              service.markPushSent(messageId);
+            });
+
+    final var persisted = messageRepository.findById(messageId).orElseThrow();
+    assertThat(persisted.getStatus()).isEqualTo(PoppTokenGenerationStatus.SUCCESS);
+    assertThat(persisted.getTokenDeliveredAt()).isNotNull();
+    assertThat(persisted.getPushSentAt()).isNotNull();
   }
 
   @Test

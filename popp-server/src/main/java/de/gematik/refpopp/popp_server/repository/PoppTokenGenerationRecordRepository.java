@@ -57,6 +57,17 @@ public interface PoppTokenGenerationRecordRepository
 
   @Query(
       """
+      SELECT COUNT(message)
+      FROM PoppTokenGenerationRecord poppRecord, PoppMessageRecord message
+      WHERE poppRecord.messageId = message.id
+        AND poppRecord.patientId = :patientId
+        AND message.status = :status
+      """)
+  long countByPatientIdAndStatus(
+      @Param("patientId") String patientId, @Param("status") PoppTokenGenerationStatus status);
+
+  @Query(
+      """
       SELECT message.id
       FROM PoppTokenGenerationRecord poppRecord, PoppMessageRecord message
       WHERE poppRecord.messageId = message.id

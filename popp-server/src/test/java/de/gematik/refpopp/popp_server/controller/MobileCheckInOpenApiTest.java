@@ -66,28 +66,34 @@ class MobileCheckInOpenApiTest {
   @MockitoBean private PoppTokenGenerationRecordService recordService;
 
   @Test
-  void documentsCheckInRequestAndHeaders() throws Exception {
+  void documentsCheckInRequestBodyAndSchema() throws Exception {
     final var document = loadDocument();
-    final var operation =
-        document.path("paths").path("/popp/patient/api/v1/mobile/checkin").path("post");
-    final var schemas = document.path("components").path("schemas");
+    final var operation = checkInOperation(document);
+    final var requestBody = operation.path("requestBody");
+    final var jsonContent = requestBody.path("content").path("application/json");
 
     assertThat(operation.path("operationId").asString()).isEqualTo("checkInGID");
     assertThat(operation.path("tags").get(0).asString()).isEqualTo("Online Check-in");
     assertThat(operation.path("security")).hasToString("[]");
-    assertThat(operation.path("requestBody").path("required").asBoolean()).isTrue();
-    assertThat(
-            operation
-                .path("requestBody")
-                .path("content")
-                .path("application/json")
-                .path("schema")
-                .path("$ref")
-                .asString())
-        .isEqualTo("#/components/schemas/CheckInRequestSchema");
+    assertThat(requestBody.path("required").asBoolean()).isTrue();
+    assertRef(jsonContent.path("schema"), "CheckInRequestSchema");
 
+    final var bodyExample = jsonContent.path("example");
+    assertThat(bodyExample.path("telematikId").asString())
+        .isEqualTo("1-SMC-B-Testkarte--88311000016875");
+    assertThat(bodyExample.path("workplaceId").asString()).isEqualTo("Arbeitsplatz 1");
+
+    final var request = document.path("components").path("schemas").path("CheckInRequestSchema");
+    assertThat(request.path("required").toString()).contains("\"telematikId\"");
+    assertThat(request.path("required").toString()).doesNotContain("\"workplaceId\"");
+    assertRef(request.path("properties").path("telematikId"), "TelematikIdSchema");
+    assertRef(request.path("properties").path("workplaceId"), "WorkplaceIdSchema");
+  }
+
+  @Test
+  void documentsCheckInHeaders() throws Exception {
     final var parameters =
-        operation
+        checkInOperation(loadDocument())
             .path("parameters")
             .valueStream()
             .collect(
@@ -112,28 +118,16 @@ class MobileCheckInOpenApiTest {
     assertThat(parameters.get("x-useragent").path("example").asString()).isEqualTo("CLIENT-1/2.1");
     assertThat(parameters.get("x-kvnr").path("example").asString()).isEqualTo("A123456789");
     assertThat(parameters.get("x-iknr").path("example").asString()).isEqualTo("123456789");
-    final var bodyExample =
-        operation.path("requestBody").path("content").path("application/json").path("example");
-    assertThat(bodyExample.path("telematikId").asString())
-        .isEqualTo("1-SMC-B-Testkarte--88311000016875");
-    assertThat(bodyExample.path("workplaceId").asString()).isEqualTo("Arbeitsplatz 1");
     for (final var name : new String[] {"x-kvnr", "x-iknr"}) {
       assertThat(parameters.get(name).path("x-injected-by").asString()).isEqualTo("ZETA Guard");
       assertThat(parameters.get(name).path("x-client-visible").asBoolean()).isFalse();
     }
-
-    final var request = schemas.path("CheckInRequestSchema");
-    assertThat(request.path("required").toString()).contains("\"telematikId\"");
-    assertThat(request.path("required").toString()).doesNotContain("\"workplaceId\"");
-    assertRef(request.path("properties").path("telematikId"), "TelematikIdSchema");
-    assertRef(request.path("properties").path("workplaceId"), "WorkplaceIdSchema");
   }
 
   @Test
   void documentsCheckInResponsesAndSchemas() throws Exception {
     final var document = loadDocument();
-    final var operation =
-        document.path("paths").path("/popp/patient/api/v1/mobile/checkin").path("post");
+    final var operation = checkInOperation(document);
     final var schemas = document.path("components").path("schemas");
     final var responses = operation.path("responses");
     for (final var code : new String[] {"200", "201"}) {
@@ -141,7 +135,7 @@ class MobileCheckInOpenApiTest {
           responses.path(code).path("content").path("application/json").path("schema"),
           "StatusPoPPTokenGenerationSchema");
     }
-    for (final var code : new String[] {"400", "404", "500"}) {
+    for (final var code : new String[] {"400", "404", "429", "500"}) {
       assertRef(
           responses.path(code).path("content").path("application/json").path("schema"),
           "ErrorSchema");
@@ -163,6 +157,10 @@ class MobileCheckInOpenApiTest {
     assertThat(schemas.path("WorkplaceIdSchema").path("pattern").asString())
         .isEqualTo("^[^\\/:*?\"<>|]{1,64}$");
     assertThat(schemas.path("ErrorSchema").path("required").toString()).contains("\"errorCode\"");
+  }
+
+  private JsonNode checkInOperation(final JsonNode document) {
+    return document.path("paths").path("/popp/patient/api/v1/mobile/checkin").path("post");
   }
 
   private JsonNode loadDocument() throws Exception {

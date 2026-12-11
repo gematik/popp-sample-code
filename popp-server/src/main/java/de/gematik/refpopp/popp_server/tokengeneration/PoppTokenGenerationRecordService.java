@@ -28,6 +28,7 @@ import de.gematik.refpopp.popp_server.repository.PoppTokenGenerationRecordReposi
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -39,6 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class PoppTokenGenerationRecordService {
+
+  private static final int MAX_PENDING_CHECK_INS_PER_PATIENT = 100;
 
   private final PoppMessageRecordRepository messageRepository;
   private final PoppTokenGenerationRecordRepository poppRecordRepository;
@@ -65,19 +68,25 @@ public class PoppTokenGenerationRecordService {
    * @param workplaceId the workplace identifier
    * @param clientId the unchanged client identifier from the validated ZETA Guard client context
    * @return the pending message and whether it was newly persisted
+   * @throws PendingCheckInLimitReachedException if creating a new record would exceed the limit
    */
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public PoppRecordCreationResult create(
       final String patientId,
       final String insurerId,
       final String actorId,
       final String workplaceId,
       final String clientId) {
-    creationLock.acquire(patientId, actorId);
+    creationLock.acquire(patientId);
     final var pendingMessage =
         poppRecordRepository.findMessage(patientId, actorId, PoppTokenGenerationStatus.PENDING);
     if (pendingMessage.isPresent()) {
       return new PoppRecordCreationResult(pendingMessage.get(), false);
+    }
+
+    if (poppRecordRepository.countByPatientIdAndStatus(patientId, PoppTokenGenerationStatus.PENDING)
+        >= MAX_PENDING_CHECK_INS_PER_PATIENT) {
+      throw new PendingCheckInLimitReachedException(MAX_PENDING_CHECK_INS_PER_PATIENT);
     }
 
     final var messageId = UUID.randomUUID();

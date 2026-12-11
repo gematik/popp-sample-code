@@ -29,9 +29,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.Data;
+import org.hibernate.annotations.DynamicUpdate;
 
 @Data
 @Entity
+@DynamicUpdate
 @Table(name = "popp_message_records")
 public class PoppMessageRecord {
 
